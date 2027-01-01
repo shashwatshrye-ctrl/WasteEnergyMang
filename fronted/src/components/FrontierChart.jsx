@@ -1,56 +1,37 @@
-import { useState } from "react";
-import { crore, gwh, num, ticks } from "../format.js";
+import { useId, useState } from "react";
+import { gwh, num, ticks } from "../format.js";
 import useWidth from "../useWidth.js";
 
-const axes = {
-  capital: {
-    tab: "Budget",
-    frontier: "capitalFrontier",
-    field: "capitalBudgetCrore",
-    label: (value) => crore(value),
-    title: "Capital budget, ₹ crore",
-    column: "Budget",
-  },
-  waste: {
-    tab: "Waste",
-    frontier: "wasteFrontier",
-    field: "availableWasteTonnesPerDay",
-    label: (value) => `${num(value)} t/day`,
-    title: "Waste supply, tonnes a day",
-    column: "Waste supply",
-  },
-};
+const height = 280;
+const pad = { top: 34, right: 16, bottom: 30, left: 36 };
 
-const height = 300;
-const pad = { top: 26, right: 14, bottom: 46, left: 42 };
-
-/** Best output at every limit. The optimizer's table answers all of them at once. */
+/**
+ * The best output at every limit, from the optimizer's own table. Dragging
+ * moves the limit to the cheapest point of each step.
+ */
 export default function FrontierChart({
-  portfolio,
-  body,
-  axis,
-  onAxis,
-  update,
+  points,
+  current,
+  label,
+  name,
+  onPick,
 }) {
-  const [ref, width] = useWidth(440);
+  const [ref, width] = useWidth(700);
   const [hover, setHover] = useState(null);
-  const config = axes[axis];
-  const points = portfolio[config.frontier];
-  const current = body[config.field];
+  const clip = useId();
   const last = points.at(-1);
-  const xTicks = ticks(Math.max(last.limit, 1) * 1.04, width < 380 ? 3 : 5);
-  const yTicks = ticks(Math.max(last.annualGenerationMwh / 1000, 1));
+  const xTicks = ticks(Math.max(last.limit, 1) * 1.04, width < 480 ? 3 : 6);
+  const yTicks = ticks(Math.max(last.annualGenerationMwh / 1000, 1), 3);
   const xMax = xTicks.at(-1);
-  const yMax = yTicks.at(-1);
-  const x = (value) =>
-    pad.left + (Math.min(value, xMax) / xMax) * (width - pad.left - pad.right);
-  const y = (mwhValue) =>
-    height -
-    pad.bottom -
-    (mwhValue / 1000 / yMax) * (height - pad.top - pad.bottom);
+  const plotWidth = width - pad.left - pad.right;
+  const plotHeight = height - pad.top - pad.bottom;
+  const x = (value) => pad.left + (Math.min(value, xMax) / xMax) * plotWidth;
+  const y = (mwh) =>
+    height - pad.bottom - (mwh / 1000 / yTicks.at(-1)) * plotHeight;
 
   const stepAt = (limit) =>
     points.findLast((point) => point.limit <= limit + 1e-9) ?? points[0];
+  const here = stepAt(current);
   const steps =
     points
       .map(
@@ -58,181 +39,135 @@ export default function FrontierChart({
           `${i ? `H${x(point.limit)}V` : `M${x(0)},`}${y(point.annualGenerationMwh)}`,
       )
       .join("") + `H${x(xMax)}`;
-  const choose = (point) => update({ [config.field]: point.limit });
-  const shown = hover === null ? null : points[hover];
-  const here = stepAt(current);
 
-  function onMove(event) {
+  const pointUnder = (event) => {
     const box = event.currentTarget.getBoundingClientRect();
-    const value =
-      ((event.clientX - box.left - pad.left) / (width - pad.left - pad.right)) *
-      xMax;
-    setHover(points.indexOf(stepAt(Math.max(0, value))));
-  }
+    const value = ((event.clientX - box.left - pad.left) / plotWidth) * xMax;
+    return stepAt(Math.max(0, value));
+  };
+  const shown =
+    hover && points.includes(hover) && hover !== here ? hover : null;
+  // Earlier steps are lower, so the label is clear of the line on that side.
+  const labelEnd = x(current) > pad.left + 80;
 
   return (
-    <section className="frontier">
-      <div className="section-head">
-        <h2>What a bigger limit buys</h2>
-        <div className="segmented" role="group" aria-label="Limit to explore">
-          {Object.entries(axes).map(([key, { tab }]) => (
-            <button
-              key={key}
-              type="button"
-              aria-pressed={axis === key}
-              onClick={() => {
-                setHover(null);
-                onAxis(key);
-              }}
-            >
-              {tab}
-            </button>
-          ))}
-        </div>
-      </div>
-      <p className="quiet-note">
-        Each step is a different best mix, in GWh a year. Click one to use it.
-      </p>
-      <div className="plot" ref={ref}>
-        <svg
-          width={width}
-          height={height}
-          role="slider"
-          tabIndex={0}
-          aria-label={`${config.title}: step through the best mixes`}
-          aria-valuemin={0}
-          aria-valuemax={points.length - 1}
-          aria-valuenow={hover ?? points.indexOf(here)}
-          aria-valuetext={`${config.label((shown ?? here).limit)}: ${gwh((shown ?? here).annualGenerationMwh)}`}
-          onPointerMove={onMove}
-          onPointerLeave={() => setHover(null)}
-          onClick={() => shown && choose(shown)}
-          onBlur={() => setHover(null)}
-          onKeyDown={(event) => {
-            const move = {
-              ArrowRight: 1,
-              ArrowUp: 1,
-              ArrowLeft: -1,
-              ArrowDown: -1,
-            }[event.key];
-            if (move) {
-              event.preventDefault();
-              const from = hover ?? points.indexOf(here);
-              setHover(Math.min(points.length - 1, Math.max(0, from + move)));
-            } else if (event.key === "Enter" && shown) {
-              choose(shown);
-            }
-          }}
-        >
-          {yTicks.map((tick) => (
-            <g key={tick}>
-              <line
-                className="grid"
-                x1={pad.left}
-                x2={width - pad.right}
-                y1={y(tick * 1000)}
-                y2={y(tick * 1000)}
-              />
-              <text
-                className="tick"
-                x={pad.left - 8}
-                y={y(tick * 1000)}
-                dy="0.35em"
-                textAnchor="end"
-              >
-                {num(tick, 1)}
-              </text>
-            </g>
-          ))}
-          {xTicks.map((tick) => (
-            <text
-              key={tick}
-              className="tick"
-              x={x(tick)}
-              y={height - pad.bottom + 18}
-              textAnchor="middle"
-            >
-              {num(tick)}
+    <div className="plot" ref={ref}>
+      <svg
+        width={width}
+        height={height}
+        role="slider"
+        tabIndex={0}
+        aria-label={`${name}, by best mix of plants`}
+        aria-valuemin={0}
+        aria-valuemax={points.length - 1}
+        aria-valuenow={points.indexOf(here)}
+        aria-valuetext={`${label(current)}: ${gwh(here.annualGenerationMwh)} a year`}
+        onPointerDown={(event) => {
+          event.currentTarget.setPointerCapture(event.pointerId);
+          onPick(pointUnder(event).limit);
+        }}
+        onPointerMove={(event) => {
+          const point = pointUnder(event);
+          setHover(point);
+          if (event.buttons === 1 && point.limit !== current)
+            onPick(point.limit);
+        }}
+        onPointerLeave={() => setHover(null)}
+        onKeyDown={(event) => {
+          const move = {
+            ArrowRight: 1,
+            ArrowUp: 1,
+            ArrowLeft: -1,
+            ArrowDown: -1,
+          }[event.key];
+          if (!move) return;
+          event.preventDefault();
+          const next = points[points.indexOf(here) + move];
+          if (next) onPick(next.limit);
+        }}
+      >
+        <clipPath id={clip}>
+          <rect width={x(current)} height={height} />
+        </clipPath>
+        <text className="tick" y="12">
+          GWh a year
+        </text>
+        {yTicks.map((tick) => (
+          <g key={tick}>
+            <line
+              className="grid"
+              x1={pad.left}
+              x2={width - pad.right}
+              y1={y(tick * 1000)}
+              y2={y(tick * 1000)}
+            />
+            <text className="tick" y={y(tick * 1000)} dy="0.35em">
+              {num(tick, 1)}
             </text>
-          ))}
+          </g>
+        ))}
+        {xTicks.map((tick, i) => (
           <text
+            key={tick}
             className="tick"
-            x={(width + pad.left) / 2}
-            y={height - 8}
-            textAnchor="middle"
+            x={x(tick)}
+            y={height - 6}
+            textAnchor={i === xTicks.length - 1 ? "end" : "middle"}
           >
-            {config.title}
+            {i === xTicks.length - 1 ? label(tick) : num(tick)}
           </text>
-          <path className="step-area" d={`${steps}V${y(0)}H${x(0)}Z`} />
-          <path className="step-line" d={steps} />
-          <line
-            className="reference"
-            x1={x(current)}
-            x2={x(current)}
-            y1={pad.top}
-            y2={height - pad.bottom}
-          />
-          <text
-            className="reference-label"
-            x={x(current) + (x(current) > width * 0.6 ? -7 : 7)}
-            y={pad.top - 10}
-            textAnchor={x(current) > width * 0.6 ? "end" : "start"}
-          >
-            Now: {config.label(current)}
-            {current > xMax ? ", past the last step" : ""}
-          </text>
-          <circle
-            className="step-dot"
-            cx={x(current)}
-            cy={y(here.annualGenerationMwh)}
-            r="5"
-          />
-          {shown && (
+        ))}
+        <path className="step-line" d={steps} />
+        <path
+          className="step-area"
+          clipPath={`url(#${clip})`}
+          d={`${steps}V${y(0)}H${x(0)}Z`}
+        />
+        {shown && (
+          <>
+            <line
+              className="hover-line"
+              x1={x(shown.limit)}
+              x2={x(shown.limit)}
+              y1={y(shown.annualGenerationMwh)}
+              y2={y(0)}
+            />
             <circle
-              className="step-dot step-hover"
+              className="hover-dot"
               cx={x(shown.limit)}
               cy={y(shown.annualGenerationMwh)}
-              r="6"
+              r="4"
             />
-          )}
-        </svg>
-        {shown && (
-          <div
-            className="tip"
-            style={{
-              left: Math.min(Math.max(x(shown.limit), 76), width - 76),
-              top: y(shown.annualGenerationMwh) - 12,
-            }}
-          >
-            <strong>{gwh(shown.annualGenerationMwh)}</strong>
-            from {config.label(shown.limit)}
-          </div>
+          </>
         )}
-      </div>
-      <details>
-        <summary>See every step as a table</summary>
-        <div className="table-scroll">
-          <table className="plain">
-            <thead>
-              <tr>
-                <th>{config.column} from</th>
-                <th>Best output a year</th>
-              </tr>
-            </thead>
-            <tbody>
-              {points.map((point) => (
-                <tr
-                  key={point.limit}
-                  className={point === here ? "here" : undefined}
-                >
-                  <td>{config.label(point.limit)}</td>
-                  <td>{gwh(point.annualGenerationMwh)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <circle
+          className="handle"
+          cx={x(current)}
+          cy={y(here.annualGenerationMwh)}
+          r="8"
+        />
+        {!shown && (
+          <text
+            className="handle-label"
+            x={x(current) + (labelEnd ? 0 : -8)}
+            y={y(here.annualGenerationMwh) - 18}
+            textAnchor={labelEnd ? "end" : "start"}
+          >
+            {gwh(here.annualGenerationMwh)}
+          </text>
+        )}
+      </svg>
+      {shown && (
+        <div
+          className="tip"
+          style={{
+            left: Math.min(Math.max(x(shown.limit), 80), width - 80),
+            top: y(shown.annualGenerationMwh) - 12,
+          }}
+        >
+          {label(shown.limit)} makes {gwh(shown.annualGenerationMwh)}
         </div>
-      </details>
-    </section>
+      )}
+    </div>
   );
 }

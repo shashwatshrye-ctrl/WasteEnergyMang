@@ -11,6 +11,12 @@ export const technologies = {
   "Waste recovery": { calorificValue: 1500 },
 };
 
+export const rules = {
+  auto: "Build if it fits best",
+  always: "Always build",
+  never: "Never build",
+};
+
 export const tiers = {
   5: "Critical",
   4: "High",
@@ -157,6 +163,7 @@ function restore(data) {
       technology: Object.hasOwn(technologies, item.technology)
         ? item.technology
         : "Municipal solid waste",
+      rule: Object.hasOwn(rules, item.rule) ? item.rule : "auto",
     })),
     loads: list(data.loads, sampleScenario.loads, (item, index) => ({
       id: `load-${index + 1}`,
@@ -197,6 +204,34 @@ export function saveScenario(scenario) {
   }
 }
 
+const savedKey = "wattcycle:saved";
+
+/** The plan kept for comparison: its inputs, yearly output and cost. */
+export function loadSavedPlan() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(savedKey));
+    const scenario = restore(saved?.scenario);
+    if (
+      !scenario ||
+      !Number.isFinite(saved.mwh) ||
+      !Number.isFinite(saved.cost)
+    )
+      return null;
+    return { scenario, mwh: saved.mwh, cost: saved.cost };
+  } catch {
+    return null;
+  }
+}
+
+export function storeSavedPlan(saved) {
+  try {
+    if (saved) localStorage.setItem(savedKey, JSON.stringify(saved));
+    else localStorage.removeItem(savedKey);
+  } catch {
+    // Without storage the comparison lasts until the page is closed.
+  }
+}
+
 export function shareLink(scenario) {
   const bytes = new TextEncoder().encode(JSON.stringify(numbersOnly(scenario)));
   const base64 = btoa(String.fromCharCode(...bytes));
@@ -207,7 +242,7 @@ export function shareLink(scenario) {
   return `${location.origin}${location.pathname}#plan=${plan}`;
 }
 
-const textFields = new Set(["id", "name", "technology"]);
+const textFields = new Set(["id", "name", "technology", "rule"]);
 
 /** Turns typed text into numbers. Incomplete entries become null in JSON. */
 export function numbersOnly(value) {

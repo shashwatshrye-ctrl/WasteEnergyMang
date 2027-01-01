@@ -51,7 +51,7 @@ const papers = [
 
 export default function SourcesView() {
   return (
-    <div className="prose">
+    <div className="page prose">
       <h1>Method and sources</h1>
       <p>
         WattCycle is an indicative planning tool, not a CERC tariff
@@ -68,8 +68,10 @@ export default function SourcesView() {
           winning mix.
         </p>
         <p>
-          The same table holds the answer for every smaller and larger limit,
-          which is where the “What a bigger limit buys” chart comes from.
+          The same table holds the answer for every smaller and larger limit, so
+          the chart on the Plan page is read straight from it. Plants marked
+          “Always build” are paid for first, and the rest compete for what is
+          left.
         </p>
         <p>
           To keep the table small, money is counted in steps of ₹0.5 crore and
@@ -88,8 +90,8 @@ export default function SourcesView() {
           they were added.
         </p>
         <p>
-          Plants run day and night, but lamps only burn at night. The first lamp
-          figure counts only the surplus made during lamp hours. The second
+          Plants run day and night, but lamps only burn at night. The lower lamp
+          count uses only the surplus made during lamp hours. The higher one
           assumes all of it can be stored.
         </p>
       </section>
@@ -128,7 +130,7 @@ export default function SourcesView() {
           SOR-189.pdf.
         </p>
         <div className="table-scroll">
-          <table className="plain norms">
+          <table className="norms">
             <thead>
               <tr>
                 <th>Norm</th>

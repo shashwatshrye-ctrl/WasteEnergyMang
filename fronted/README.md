@@ -30,7 +30,7 @@ npm start
 - `src/useLive.js` recalculates shortly after an input changes.
 - `src/components/` holds the three views and their charts.
 
-Scenarios are saved in the browser. "Copy link" puts the whole scenario in the
+Scenarios, and one saved plan to compare with, are kept in the browser. "Copy link" puts the whole scenario in the
 link itself, so nothing is stored on a server.
 
 ## API
@@ -55,6 +55,11 @@ Up to 16 plants and 16 services are accepted.
 10-tonne steps. Limits round down and plant needs round up, so a plan never
 breaks the limits. It can miss a mix that fits by less than one step.
 
+**Always and never.** A plant in `/api/plan` or `/api/optimize` can carry a
+`rule` of `"always"` or `"never"`. Plants marked "always" are paid for first and
+the rest compete for what is left. If they alone break a limit, the request gets
+a `400`.
+
 **Own use.** Plants use part of their output (15% by default, the CERC norm)
 before any reaches the city.
 
@@ -68,5 +73,5 @@ is discounted cost divided by discounted units sold. Two simplifications:
 utilization is the same every year, and the MAT rate stands in for the tax rate
 in the discount rate.
 
-Sources and page numbers are in the app under "Method and sources". The sample
+Sources and page numbers are in the app under "Method". The sample
 plants and services are made up.

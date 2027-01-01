@@ -4,10 +4,11 @@ Plan waste-to-energy plants for a city. Give it a budget, a daily waste supply
 and a list of possible plants, and it works out which ones to build, where the
 power goes, and what each unit has to cost.
 
-- **Portfolio**: picks the plants that make the most electricity within your
-  limits, shows the flow from waste to hospitals, homes and street lamps, and
-  shows how much more power a bigger budget or waste supply would buy.
-- **Cost of power**: prices a plant over its 20-year life using CERC's 2024
+- **Plan**: picks the plants that make the most electricity within your limits
+  and shares it out by priority. Drag along the chart to see what another budget
+  or waste supply would buy, mark a plant "Always build" or "Never build", and
+  save a plan to compare it with the next one.
+- **Price**: prices a plant's power over its 20-year life using CERC's 2024
   norms, year by year.
 
 The calculations are in C++. The interface is React.
@@ -38,7 +39,7 @@ Then open <http://127.0.0.1:5173>.
 | Job | Method |
 | --- | --- |
 | Choosing plants | 0/1 knapsack with two limits (money and waste), by dynamic programming |
-| "What a bigger limit buys" | Read from the same kind of table, which holds the best plan at every limit |
+| The chart of budget against output | Read from the same kind of table, which holds the best plan at every limit |
 | Sharing power | Priority queue on a binary heap, highest tier first |
 
 To run the engine's tests without Qt:

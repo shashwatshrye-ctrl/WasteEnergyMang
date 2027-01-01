@@ -1,34 +1,56 @@
 import { useState } from "react";
-import { downloadCsv, gwh, num } from "../format.js";
-import { numbersOnly } from "../scenario.js";
+import { crore, downloadCsv, gwh, num, toNumber } from "../format.js";
+import {
+  loadSavedPlan,
+  numbersOnly,
+  rules,
+  storeSavedPlan,
+} from "../scenario.js";
 import useLive from "../useLive.js";
-import FlowDiagram from "./FlowDiagram.jsx";
+import { BigField, NumberRow } from "./fields.jsx";
 import FrontierChart from "./FrontierChart.jsx";
-import LampStreet from "./LampStreet.jsx";
-import PlanInputs from "./PlanInputs.jsx";
-import Workspace, { Figure, StageHead } from "./Workspace.jsx";
+import { Headline, PageActions } from "./Page.jsx";
+import PlantList from "./PlantList.jsx";
+import PowerList from "./PowerList.jsx";
 
-/** The smallest higher limit that gives more power, or null if none does. */
+const axes = {
+  capital: {
+    name: "Budget",
+    field: "capitalBudgetCrore",
+    frontier: "capitalFrontier",
+    label: (value) => crore(value),
+  },
+  waste: {
+    name: "Waste supply",
+    field: "availableWasteTonnesPerDay",
+    frontier: "wasteFrontier",
+    label: (value) => `${num(value)} t/day`,
+  },
+};
+
+/** The smallest higher limit that gives more power, if there is one. */
 function nextStep(frontier, limit, best) {
   const point = frontier.find(
     (item) => item.limit > limit && item.annualGenerationMwh > best + 1e-6,
   );
-  if (!point) return null;
-  return {
-    limit: point.limit,
-    gain:
-      best > 0
-        ? `${num((point.annualGenerationMwh / best - 1) * 100, 1)}% more power`
-        : `${gwh(point.annualGenerationMwh)} a year`,
-  };
+  return (
+    point && {
+      limit: point.limit,
+      gain: gwh(point.annualGenerationMwh - best),
+    }
+  );
 }
 
-function headline(built, total) {
+function headline(built, total, mwh) {
   if (total === 0) return "Add a plant to start planning";
   if (built === 0) return "No plant fits these limits";
-  if (built === total)
-    return total === 1 ? "Build the plant" : `Build all ${total} plants`;
-  return `Build ${built} of the ${total} plants`;
+  const which =
+    built < total
+      ? `${built} of ${total} plants`
+      : total === 1
+        ? "the plant"
+        : `all ${total} plants`;
+  return `Build ${which} and make ${gwh(mwh)} a year`;
 }
 
 export default function PortfolioView({
@@ -36,126 +58,253 @@ export default function PortfolioView({
   update,
   updateWithUndo,
   onOpenCost,
+  actions,
 }) {
   const { project, ...request } = scenario;
-  const { data, sent, error, pending } = useLive(
-    "/api/plan",
-    numbersOnly(request),
-  );
+  const { data, sent, error } = useLive("/api/plan", numbersOnly(request));
   const [axis, setAxis] = useState("capital");
+  const [saved, setSaved] = useState(loadSavedPlan);
 
   const portfolio = data?.portfolio;
   const best = portfolio?.annualGenerationMwh;
-  const nextSteps = data && {
-    money: nextStep(portfolio.capitalFrontier, sent.capitalBudgetCrore, best),
-    waste: nextStep(
-      portfolio.wasteFrontier,
-      sent.availableWasteTonnesPerDay,
-      best,
-    ),
-  };
   const short = data?.dispatch.orderedLoads.filter(
-    (load) => load.allocatedMwhPerDay < load.demandMwhPerDay - 0.005,
+    (load) => load.allocatedMwhPerDay < load.demandMwhPerDay - 0.05,
   );
+  const shown = axes[axis];
+  const typed = toNumber(scenario[shown.field]);
+
+  function save(plan) {
+    storeSavedPlan(plan);
+    setSaved(plan);
+  }
+
+  const limit = (key) => {
+    const { field, frontier, label } = axes[key];
+    const step = data && nextStep(portfolio[frontier], sent[field], best);
+    return {
+      value: scenario[field],
+      onChange: (value) => update({ [field]: value }),
+      active: axis === key,
+      onActivate: () => setAxis(key),
+      children: (
+        <p className="hint">
+          {step ? (
+            <button
+              type="button"
+              className="link"
+              onClick={() => {
+                setAxis(key);
+                update({ [field]: step.limit });
+              }}
+            >
+              {label(step.limit)} adds {step.gain}
+            </button>
+          ) : (
+            data && "More of this alone adds nothing"
+          )}
+        </p>
+      ),
+    };
+  };
+  const remove = (list) => (item) =>
+    updateWithUndo(
+      { [list]: scenario[list].filter((other) => other.id !== item.id) },
+      `Removed ${item.name}.`,
+    );
 
   return (
-    <Workspace
-      updating={pending && Boolean(data)}
-      panelLabel="Plan inputs"
-      panel={
-        <PlanInputs
-          {...{
-            scenario,
-            data,
-            sent,
-            nextSteps,
-            update,
-            updateWithUndo,
-            onOpenCost,
-          }}
-          onAxis={setAxis}
+    <div className="page">
+      <Headline
+        title={
+          data
+            ? headline(
+                portfolio.selectedPlants.length,
+                sent.plants.length,
+                best,
+              )
+            : error
+              ? "The plan could not be worked out"
+              : "Working out the best mix"
+        }
+        error={error}
+        stale={Boolean(data)}
+      >
+        {data && best > 0 && (
+          <p>
+            It costs ₹{num(portfolio.capitalCostCrore, 1)} crore and burns{" "}
+            {num(portfolio.dailyWasteTonnes)} tonnes of waste a day.{" "}
+            {short.length === 0
+              ? "Every service gets the power it needs."
+              : `There is not enough power for ${listNames(short)}.`}
+          </p>
+        )}
+      </Headline>
+
+      <div className="big-fields two">
+        <BigField
+          label="Budget"
+          prefix="₹"
+          unit="crore"
+          max={2000}
+          {...limit("capital")}
         />
-      }
-      stage={
-        <>
-          <StageHead
-            title={
-              data
-                ? headline(portfolio.selectedPlants.length, sent.plants.length)
-                : error
-                  ? "The plan could not be worked out"
-                  : "Working out the best mix"
-            }
-            error={error}
-            stale={Boolean(data)}
-            onExport={data && (() => exportPlan(data, sent))}
-          >
-            {data &&
-              best > 0 &&
-              (short.length === 0
-                ? "Every service gets the power it needs."
-                : `Not enough power for ${short.map((load) => load.name).join(", ")}.`)}
-          </StageHead>
-          {data && (
-            <>
-              <dl className="figures">
-                <Figure
-                  label="Power a year"
-                  value={num(best / 1000, best < 1e4 ? 1 : 0)}
-                  unit="GWh"
-                  detail={`${num(data.grossMwhPerDay)} MWh a day`}
-                />
-                <Figure
-                  label="Cost to build"
-                  value={`₹${num(portfolio.capitalCostCrore, 1)}`}
-                  unit="crore"
-                  used={
-                    portfolio.capitalCostCrore / (sent.capitalBudgetCrore || 1)
-                  }
-                  detail={`of ₹${num(sent.capitalBudgetCrore, 1)} crore`}
-                />
-                <Figure
-                  label="Waste a day"
-                  value={num(portfolio.dailyWasteTonnes)}
-                  unit="tonnes"
-                  used={
-                    portfolio.dailyWasteTonnes /
-                    (sent.availableWasteTonnesPerDay || 1)
-                  }
-                  detail={`of ${num(sent.availableWasteTonnesPerDay)} tonnes`}
-                />
-              </dl>
-              {best > 0 && (
-                <FlowDiagram
-                  data={data}
-                  wasteSupply={sent.availableWasteTonnesPerDay}
-                />
-              )}
-            </>
-          )}
-        </>
-      }
-    >
+        <BigField
+          label="Waste supply"
+          unit="t/day"
+          max={10000}
+          {...limit("waste")}
+        />
+      </div>
+
       {data && (
-        <>
-          <FrontierChart
-            portfolio={portfolio}
-            body={sent}
-            axis={axis}
-            onAxis={setAxis}
-            update={update}
-          />
-          <LampStreet dispatch={data.dispatch} />
-        </>
+        <FrontierChart
+          points={portfolio[shown.frontier]}
+          current={
+            Number.isFinite(typed) ? Math.max(0, typed) : sent[shown.field]
+          }
+          name={shown.name}
+          label={shown.label}
+          onPick={(value) => update({ [shown.field]: value })}
+        />
       )}
-    </Workspace>
+      {data && best > 0 && (
+        <Comparison
+          saved={saved}
+          mwh={best}
+          cost={portfolio.capitalCostCrore}
+          onSave={() =>
+            save({
+              scenario: sent && { ...numbersOnly(scenario) },
+              mwh: best,
+              cost: portfolio.capitalCostCrore,
+            })
+          }
+          onOpen={() =>
+            updateWithUndo(
+              { ...saved.scenario, project: scenario.project },
+              "Opened your saved plan.",
+            )
+          }
+          onClear={() => save(null)}
+        />
+      )}
+
+      <div className="columns">
+        <PlantList
+          plants={scenario.plants}
+          selected={portfolio?.selectedPlants}
+          limits={sent}
+          onChange={(plants) => update({ plants })}
+          onRemove={remove("plants")}
+          onOpenCost={onOpenCost}
+        />
+        <PowerList
+          loads={scenario.loads}
+          data={data}
+          onChange={(loads) => update({ loads })}
+          onRemove={remove("loads")}
+        />
+      </div>
+
+      <details>
+        <summary>Assumptions</summary>
+        <div className="assumptions">
+          <NumberRow
+            label="Power the plants use"
+            unit="%"
+            max={99}
+            value={scenario.auxiliaryConsumptionPercent}
+            onChange={(auxiliaryConsumptionPercent) =>
+              update({ auxiliaryConsumptionPercent })
+            }
+          />
+          <NumberRow
+            label="Street lamp power"
+            unit="W"
+            min={1}
+            value={scenario.streetLampWattage}
+            onChange={(streetLampWattage) => update({ streetLampWattage })}
+          />
+          <NumberRow
+            label="Lamp hours a night"
+            unit="h"
+            min={0.1}
+            max={24}
+            value={scenario.streetLampHoursPerNight}
+            onChange={(streetLampHoursPerNight) =>
+              update({ streetLampHoursPerNight })
+            }
+          />
+        </div>
+      </details>
+
+      <PageActions
+        actions={actions}
+        onDownload={data && (() => exportPlan(data, sent))}
+      />
+    </div>
+  );
+}
+
+function listNames(loads) {
+  const names = loads.map((load) => load.name);
+  return names.length > 1
+    ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`
+    : names[0];
+}
+
+/** Sets the plan on screen against one saved earlier. */
+function Comparison({ saved, mwh, cost, onSave, onOpen, onClear }) {
+  if (!saved) {
+    return (
+      <p className="comparison">
+        <button type="button" className="link" onClick={onSave}>
+          Save this plan to compare
+        </button>
+      </p>
+    );
+  }
+  const power = mwh - saved.mwh;
+  const money = cost - saved.cost;
+  const side = (value) => (value > 0 ? "more" : "less");
+  const same = Math.abs(power) < 50 && Math.abs(money) < 0.05;
+  return (
+    <p className="comparison">
+      <span>
+        {same
+          ? `Same output and cost as your saved plan.`
+          : `Your saved plan makes ${gwh(saved.mwh)} for ₹${num(saved.cost, 1)} crore. This one makes ${
+              Math.abs(power) < 50
+                ? "the same"
+                : `${gwh(Math.abs(power))} ${side(power)}`
+            } and costs ${
+              Math.abs(money) < 0.05
+                ? "the same"
+                : `₹${num(Math.abs(money), 1)} crore ${side(money)}`
+            }.`}
+      </span>
+      {!same && (
+        <button type="button" className="link" onClick={onOpen}>
+          Open saved
+        </button>
+      )}
+      {!same && (
+        <button type="button" className="link" onClick={onSave}>
+          Replace it
+        </button>
+      )}
+      <button type="button" className="link" onClick={onClear}>
+        Forget it
+      </button>
+    </p>
   );
 }
 
 function exportPlan(data, sent) {
-  const chosen = new Set(
-    data.portfolio.selectedPlants.map((plant) => plant.id),
-  );
+  const { portfolio, dispatch } = data;
+  const chosen = new Set(portfolio.selectedPlants.map((plant) => plant.id));
+  const frontierRows = (points) =>
+    points.map((point) => [point.limit, Math.round(point.annualGenerationMwh)]);
   downloadCsv("wattcycle-plan.csv", [
     [
       "Plant",
@@ -164,6 +313,7 @@ function exportPlan(data, sent) {
       "CUF %",
       "Waste t/day",
       "Cost Rs crore",
+      "Rule",
       "Decision",
     ],
     ...sent.plants.map((plant) => [
@@ -173,21 +323,28 @@ function exportPlan(data, sent) {
       plant.capacityUtilizationPercent,
       plant.dailyWasteTonnes,
       plant.capitalCostCrore,
+      rules[plant.rule ?? "auto"],
       chosen.has(plant.id) ? "Build" : "Leave out",
     ]),
     [],
     ["Service", "Priority", "Needs MWh/day", "Gets MWh/day"],
-    ...data.dispatch.orderedLoads.map((load) => [
+    ...dispatch.orderedLoads.map((load) => [
       load.name,
       load.priority,
       load.demandMwhPerDay,
       +load.allocatedMwhPerDay.toFixed(2),
     ]),
     [],
-    ["Generation MWh/year", Math.round(data.portfolio.annualGenerationMwh)],
-    ["Cost Rs crore", data.portfolio.capitalCostCrore],
-    ["Waste t/day", data.portfolio.dailyWasteTonnes],
+    ["Generation MWh/year", Math.round(portfolio.annualGenerationMwh)],
+    ["Cost Rs crore", portfolio.capitalCostCrore],
+    ["Waste t/day", portfolio.dailyWasteTonnes],
     ["Plant own use MWh/day", +data.ownUseMwhPerDay.toFixed(2)],
-    ["Surplus MWh/day", +data.dispatch.remainingEnergyMwhPerDay.toFixed(2)],
+    ["Surplus MWh/day", +dispatch.remainingEnergyMwhPerDay.toFixed(2)],
+    [],
+    ["Budget from, Rs crore", "Best MWh/year"],
+    ...frontierRows(portfolio.capitalFrontier),
+    [],
+    ["Waste supply from, t/day", "Best MWh/year"],
+    ...frontierRows(portfolio.wasteFrontier),
   ]);
 }

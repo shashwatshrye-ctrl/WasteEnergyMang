@@ -14,13 +14,11 @@ export default function useLive(url, body) {
     data: null,
     sent: null,
     error: "",
-    pending: true,
   });
   const first = useRef(true);
 
   useEffect(() => {
     const controller = new AbortController();
-    setState((current) => ({ ...current, pending: true }));
     const timer = setTimeout(
       async () => {
         first.current = false;
@@ -37,7 +35,6 @@ export default function useLive(url, body) {
             data: payload,
             sent: JSON.parse(json),
             error: "",
-            pending: false,
           });
         } catch (error) {
           if (controller.signal.aborted) return;
@@ -48,7 +45,6 @@ export default function useLive(url, body) {
           setState((current) => ({
             ...current,
             error: message,
-            pending: false,
           }));
         }
       },

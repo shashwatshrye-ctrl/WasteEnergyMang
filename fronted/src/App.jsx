@@ -11,9 +11,9 @@ import {
 } from "./scenario.js";
 
 const views = {
-  plan: "Portfolio",
-  cost: "Cost of power",
-  sources: "Method and sources",
+  plan: "Plan",
+  cost: "Price",
+  sources: "Method",
 };
 
 export default function App() {
@@ -45,7 +45,7 @@ export default function App() {
     const link = shareLink(scenario);
     try {
       await navigator.clipboard.writeText(link);
-      setNotice({ text: "Link copied. It opens this exact scenario." });
+      setNotice({ text: "Link copied. It opens with these exact numbers." });
     } catch {
       setNotice({
         text: "Your browser blocked copying. Copy this link:",
@@ -83,7 +83,7 @@ export default function App() {
     const before = scenario;
     setScenario(sampleScenario);
     setNotice({
-      text: "Back to the sample scenario.",
+      text: "Back to the sample numbers.",
       undo: () => setScenario(before),
     });
   }
@@ -91,10 +91,7 @@ export default function App() {
   return (
     <>
       <header className="masthead">
-        <span className="brand">
-          <img src="/favicon.svg" alt="" width="26" height="26" />
-          WattCycle
-        </span>
+        <span className="brand">WattCycle</span>
         <nav aria-label="Views">
           {Object.entries(views).map(([key, label]) => (
             <button
@@ -107,16 +104,13 @@ export default function App() {
             </button>
           ))}
         </nav>
-        <div className="masthead-actions">
-          <IconButton icon="link" label="Copy link" onClick={share} />
-          <IconButton icon="reset" label="Reset to sample" onClick={reset} />
-          <ThemeButton />
-        </div>
+        <ThemeButton />
       </header>
 
       <main>
         {view === "plan" && (
           <PortfolioView
+            actions={{ share, reset }}
             scenario={scenario}
             update={update}
             updateWithUndo={updateWithUndo}
@@ -125,6 +119,7 @@ export default function App() {
         )}
         {view === "cost" && (
           <CostView
+            actions={{ share, reset }}
             project={scenario.project}
             onChange={(changes) =>
               update({ project: { ...scenario.project, ...changes } })

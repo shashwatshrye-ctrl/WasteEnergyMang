@@ -9,8 +9,7 @@
     "start": "node server.mjs --production"
   },
   "dependencies": {
-    "@fontsource-variable/dm-sans": "^6.0.2",
-    "@fontsource-variable/manrope": "^6.0.0",
+    "@fontsource-variable/space-grotesk": "^6.0.2",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },

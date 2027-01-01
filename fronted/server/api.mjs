@@ -7,6 +7,9 @@ const plantFields = [
   ["capitalCostCrore", "capital cost"],
 ];
 const maxItems = 16;
+// The engine accepts nothing higher.
+const maxBudget = 2000;
+const maxWaste = 10000;
 
 function number(value, label) {
   if (typeof value !== "number" || !Number.isFinite(value)) {
@@ -60,12 +63,11 @@ export function createApi(executable) {
       number(body.tippingFeeRupeesPerTonne, "Tipping fee"),
     ]);
 
-  async function optimize(body) {
-    const plants = items(body.plants, "plants");
-    const result = await engine([
+  const choose = (plants, budget, waste) =>
+    engine([
       "optimize",
-      number(body.capitalBudgetCrore, "Capital budget"),
-      number(body.availableWasteTonnesPerDay, "Waste supply"),
+      budget,
+      waste,
       plants.length,
       ...plants.flatMap((plant, index) =>
         plantFields.map(([key, label]) =>
@@ -73,10 +75,68 @@ export function createApi(executable) {
         ),
       ),
     ]);
-    return {
+
+  // A plant's rule can be "always" or "never". Plants marked "always" are paid
+  // for first, and the rest compete for what is left.
+  async function optimize(body) {
+    const plants = items(body.plants, "plants");
+    const budget = number(body.capitalBudgetCrore, "Budget");
+    const waste = number(body.availableWasteTonnesPerDay, "Waste supply");
+    const forced = plants.filter((plant) => plant.rule === "always");
+    const open = plants.filter(
+      (plant) => plant.rule !== "always" && plant.rule !== "never",
+    );
+    const withPlants = (result, selectedPlants) => ({
       ...result,
-      selectedPlants: result.selectedIndices.map((index) => plants[index]),
-    };
+      selectedPlants,
+      selectedIndices: selectedPlants.map((plant) => plants.indexOf(plant)),
+    });
+
+    if (forced.length === 0) {
+      const result = await choose(open, budget, waste);
+      return withPlants(
+        result,
+        result.selectedIndices.map((index) => open[index]),
+      );
+    }
+
+    // At the highest limits every forced plant fits, so this adds them up.
+    const base = await choose(forced, maxBudget, maxWaste);
+    const moneyNeeded = base.capitalFrontier.at(-1).limit;
+    const wasteNeeded = base.wasteFrontier.at(-1).limit;
+    if (
+      base.selectedIndices.length < forced.length ||
+      moneyNeeded > budget ||
+      wasteNeeded > waste
+    ) {
+      throw new InputError(
+        'The plants marked "Always build" do not fit your budget and waste supply.',
+      );
+    }
+    const rest = await choose(open, budget - moneyNeeded, waste - wasteNeeded);
+    const shift = (frontier, needed) => [
+      { limit: 0, annualGenerationMwh: 0 },
+      ...frontier.map((point) => ({
+        limit: point.limit + needed,
+        annualGenerationMwh:
+          point.annualGenerationMwh + base.annualGenerationMwh,
+      })),
+    ];
+    const chosen = new Set([
+      ...forced,
+      ...rest.selectedIndices.map((index) => open[index]),
+    ]);
+    return withPlants(
+      {
+        annualGenerationMwh:
+          base.annualGenerationMwh + rest.annualGenerationMwh,
+        dailyWasteTonnes: base.dailyWasteTonnes + rest.dailyWasteTonnes,
+        capitalCostCrore: base.capitalCostCrore + rest.capitalCostCrore,
+        capitalFrontier: shift(rest.capitalFrontier, moneyNeeded),
+        wasteFrontier: shift(rest.wasteFrontier, wasteNeeded),
+      },
+      plants.filter((plant) => chosen.has(plant)),
+    );
   }
 
   async function dispatch(body) {
