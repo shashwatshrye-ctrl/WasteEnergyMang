@@ -1,13 +1,15 @@
 import { perKwh, ticks } from "../format.js";
 import useWidth from "../useWidth.js";
 
-/** Bottom to top. The order is the one the chart colours were validated in. */
+/** Bottom to top. The order keeps neighbouring colours easy to tell apart. */
 export const costParts = [
-  ["depreciationCrore", "Depreciation"],
-  ["loanInterestCrore", "Loan interest"],
-  ["returnOnEquityCrore", "Return on equity"],
-  ["omCrore", "Operation and maintenance"],
-  ["workingCapitalInterestCrore", "Working capital interest"],
+  {
+    label: "Interest",
+    value: (year) => year.loanInterestCrore + year.workingCapitalInterestCrore,
+  },
+  { label: "Depreciation", value: (year) => year.depreciationCrore },
+  { label: "Return on equity", value: (year) => year.returnOnEquityCrore },
+  { label: "Operation and maintenance", value: (year) => year.omCrore },
 ];
 
 const height = 300;
@@ -18,7 +20,7 @@ export default function CostChart({ data, year, onHover, onSelect }) {
   const [ref, width] = useWidth(700);
   const toUnit = 1e4 / data.netGenerationMwhPerYear;
   const stacks = data.years.map((entry) =>
-    costParts.map(([key]) => entry[key] * toUnit),
+    costParts.map((part) => part.value(entry) * toUnit),
   );
   const highest = Math.max(
     ...stacks.map((parts) => parts.reduce((a, b) => a + b, 0)),

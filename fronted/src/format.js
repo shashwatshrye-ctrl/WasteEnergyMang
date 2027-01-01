@@ -16,9 +16,6 @@ export const perKwh = (value) =>
   `₹${Number.isFinite(value) ? value.toFixed(2) : "–"}`;
 export const gwh = (mwh) => `${num(mwh / 1000, mwh < 10_000 ? 1 : 0)} GWh`;
 export const mwh = (value) => `${num(value, value < 10 ? 1 : 0)} MWh`;
-export const plural = (count, word) =>
-  `${num(count)} ${word}${count === 1 ? "" : "s"}`;
-
 /** Inputs keep the text being typed; anything incomplete becomes NaN. */
 export const toNumber = (value) =>
   typeof value === "number" ? value : value.trim() === "" ? NaN : Number(value);

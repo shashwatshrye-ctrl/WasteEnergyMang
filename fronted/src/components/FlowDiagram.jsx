@@ -1,52 +1,99 @@
 import { mwh, num } from "../format.js";
 import useWidth from "../useWidth.js";
 
-const bandArea = 210; // Height, in px, of all waste and of all electricity.
-const nodeWidth = 9;
+const bar = 10;
+const headHeight = 54;
 
 /** Stacks items in a column, leaving each at least `minimum` px for its label. */
 function stack(items, minimum, gap) {
   let y = 0;
   const placed = items.map((item) => {
     const slot = Math.max(item.size, minimum);
-    const result = { ...item, slot, top: y, middle: y + slot / 2 };
+    const result = { ...item, slot, middle: y + slot / 2 };
     y += slot + gap;
     return result;
   });
   return { placed, height: Math.max(0, y - gap) };
 }
 
-function band(x1, top1, x2, top2, size1, size2 = size1) {
+function ribbon(x1, top1, x2, top2, size) {
   const middle = (x1 + x2) / 2;
-  return [
-    `M${x1},${top1}`,
-    `C${middle},${top1} ${middle},${top2} ${x2},${top2}`,
-    `V${top2 + size2}`,
-    `C${middle},${top2 + size2} ${middle},${top1 + size1} ${x1},${top1 + size1}`,
-    "Z",
-  ].join(" ");
+  return (
+    `M${x1},${top1} C${middle},${top1} ${middle},${top2} ${x2},${top2} V${top2 + size} ` +
+    `C${middle},${top2 + size} ${middle},${top1 + size} ${x1},${top1 + size} Z`
+  );
 }
 
-const line = (x1, y1, x2, y2) =>
-  `M${x1},${y1} C${(x1 + x2) / 2},${y1} ${(x1 + x2) / 2},${y2} ${x2},${y2}`;
+let ruler;
+/** Shortens a name only when it is really wider than the space it has. */
+function fit(name, space) {
+  ruler ??= document.createElement("canvas").getContext("2d");
+  ruler.font = '600 14.5px "DM Sans Variable", "Segoe UI", sans-serif';
+  if (ruler.measureText(name).width <= space) return name;
+  let text = name;
+  while (text && ruler.measureText(`${text}…`).width > space)
+    text = text.slice(0, -1);
+  return `${text.trimEnd()}…`;
+}
+
+/** One line where there is room, otherwise up to two. */
+function nameLines(name, space, twoLines) {
+  const whole = fit(name, space);
+  if (!twoLines || whole === name) return [whole];
+  const words = name.split(" ");
+  let count = words.length - 1;
+  while (count > 1 && fit(words.slice(0, count).join(" "), space).endsWith("…"))
+    count -= 1;
+  if (count < 1) return [whole];
+  return [
+    fit(words.slice(0, count).join(" "), space),
+    fit(words.slice(count).join(" "), space),
+  ];
+}
+
+/** A name with its amount underneath, centred on y. */
+function Label({ x, y, name, space, twoLines, detail, short }) {
+  const lines = nameLines(name, space, twoLines);
+  const top = y + 5 - (lines.length * 18) / 2;
+  return (
+    <>
+      <text className="flow-name">
+        <title>{name}</title>
+        {lines.map((line, index) => (
+          <tspan key={index} x={x} y={top + index * 18}>
+            {line}
+          </tspan>
+        ))}
+      </text>
+      <text
+        className={short ? "flow-small flow-short" : "flow-small"}
+        x={x}
+        y={top + lines.length * 18}
+      >
+        {detail}
+      </text>
+    </>
+  );
+}
 
 export default function FlowDiagram({ data, wasteSupply }) {
-  const [ref, available] = useWidth(1100);
+  const [ref, width] = useWidth(700);
   const { portfolio, dispatch, grossMwhPerDay, ownUseMwhPerDay } = data;
   const plants = portfolio.selectedPlants;
 
-  if (plants.length === 0) {
-    return (
-      <p className="empty" ref={ref}>
-        No plant fits, so there is no power to share out yet.
-      </p>
-    );
-  }
-
-  const width = Math.max(available, 720);
-  const wide = width > 900;
-  const wasteScale = bandArea / Math.max(wasteSupply, 1);
-  const powerScale = bandArea / grossMwhPerDay;
+  // Phones drop the waste column; each plant still says how much it burns.
+  const compact = width < 540;
+  const roomy = width > 860;
+  const area = compact ? 190 : 220;
+  const block = compact ? 132 : 188;
+  const sinkText = compact ? 126 : 164;
+  const x = {
+    plant: compact ? 0 : Math.max(100, width * (roomy ? 0.24 : 0.17)),
+    grid: width * (compact ? 0.5 : roomy ? 0.66 : 0.62),
+    sink: width - sinkText - bar,
+  };
+  const wasteScale = area / Math.max(wasteSupply, 1);
+  const powerScale = area / grossMwhPerDay;
   const unused = wasteSupply - portfolio.dailyWasteTonnes;
 
   const plantItems = plants.map((plant) => {
@@ -59,10 +106,10 @@ export default function FlowDiagram({ data, wasteSupply }) {
       power,
       wasteSize,
       powerSize,
-      size: Math.max(wasteSize, powerSize),
+      size: compact ? powerSize : Math.max(wasteSize, powerSize),
     };
   });
-  if (unused > 0.5) {
+  if (unused > 0.5 && !compact) {
     const wasteSize = unused * wasteScale;
     plantItems.push({
       id: "unused",
@@ -79,254 +126,220 @@ export default function FlowDiagram({ data, wasteSupply }) {
       name: load.name,
       value: load.allocatedMwhPerDay,
       need: load.demandMwhPerDay,
-      kind: "load",
     })),
     {
       id: "surplus",
-      name: "Left for street lamps",
+      name: "Street lamps",
       value: dispatch.remainingEnergyMwhPerDay,
-      kind: "surplus",
     },
-    {
-      id: "own",
-      name: "Used by the plants",
-      value: ownUseMwhPerDay,
-      kind: "own",
-    },
+    { id: "own", name: "Plants' own use", value: ownUseMwhPerDay, own: true },
   ].map((sink) => ({ ...sink, size: sink.value * powerScale }));
 
-  const middleColumn = stack(plantItems, 38, 16);
-  const sinkColumn = stack(sinkItems, 36, 10);
-  const height = Math.max(bandArea, middleColumn.height, sinkColumn.height) + 8;
-  const offset = (column) => (height - column) / 2;
-
-  const x = {
-    waste: wide ? 104 : 84,
-    plant: width * (wide ? 0.34 : 0.33),
-    grid: width * (wide ? 0.66 : 0.64),
-    sink: width - (wide ? 210 : 168),
-  };
-  const barTop = offset(bandArea);
-  const middleTop = offset(middleColumn.height);
-  const sinkTop = offset(sinkColumn.height);
+  const plantColumn = stack(plantItems, compact ? 68 : 50, 12);
+  const sinkColumn = stack(sinkItems, compact ? 54 : 38, 8);
+  const body = Math.max(area, plantColumn.height, sinkColumn.height);
+  const top = (columnHeight) => headHeight + (body - columnHeight) / 2;
+  const barTop = top(area);
 
   let wasteCursor = barTop;
   let powerCursor = barTop;
-  const sources = middleColumn.placed.map((item) => {
-    const centre = middleTop + item.middle;
+  const sources = plantColumn.placed.map((item) => {
+    const centre = top(plantColumn.height) + item.middle;
     const placed = {
       ...item,
       centre,
       wasteFrom: wasteCursor,
-      wasteTo: centre - item.wasteSize / 2,
-      powerFrom: centre - item.powerSize / 2,
       powerTo: powerCursor,
     };
     wasteCursor += item.wasteSize;
     powerCursor += item.powerSize;
     return placed;
   });
-
   let gridCursor = barTop;
   const sinks = sinkColumn.placed.map((item) => {
-    const centre = sinkTop + item.middle;
-    const placed = {
-      ...item,
-      centre,
-      from: gridCursor,
-      to: centre - item.size / 2,
-    };
+    const centre = top(sinkColumn.height) + item.middle;
+    const placed = { ...item, centre, from: gridCursor };
     gridCursor += item.size;
     return placed;
   });
 
-  const summary = `${num(portfolio.dailyWasteTonnes)} tonnes of waste a day feeds ${plants
-    .map((plant) => plant.name)
-    .join(", ")}, making ${mwh(grossMwhPerDay)} a day. ${sinks
-    .map((sink) => `${sink.name}: ${mwh(sink.value)}`)
-    .join(". ")}.`;
+  const summary =
+    `${num(portfolio.dailyWasteTonnes)} tonnes of waste a day feeds ` +
+    `${plants.map((plant) => plant.name).join(", ")}, making ${mwh(grossMwhPerDay)} a day. ` +
+    sinks.map((sink) => `${sink.name}: ${mwh(sink.value)}`).join(". ");
 
   return (
-    <div
-      className="flow"
-      ref={ref}
-      tabIndex={width > available ? 0 : undefined}
-    >
-      <svg width={width} height={height} role="img" aria-label={summary}>
-        {sources.map((item) => (
-          <g key={item.id} className={item.unused ? "flow-unused" : undefined}>
-            <path
-              className="band band-waste"
-              d={band(
-                x.waste + nodeWidth,
-                item.wasteFrom,
-                x.plant,
-                item.wasteTo,
-                item.wasteSize,
-              )}
-            />
-            {!item.unused && (
-              <>
-                <path
-                  className="band band-power"
-                  d={band(
-                    x.plant + nodeWidth,
-                    item.powerFrom,
-                    x.grid,
-                    item.powerTo,
-                    item.powerSize,
-                  )}
-                />
-                <path
-                  className="pulse"
-                  d={line(
-                    x.plant + nodeWidth,
-                    item.centre,
-                    x.grid,
-                    item.powerTo + item.powerSize / 2,
-                  )}
-                />
-              </>
-            )}
-          </g>
-        ))}
-        {sinks.map(
-          (sink) =>
-            sink.size > 0.3 && (
-              <g key={sink.id}>
-                <path
-                  className={`band band-${sink.kind}`}
-                  d={band(
-                    x.grid + nodeWidth,
-                    sink.from,
-                    x.sink,
-                    sink.to,
-                    sink.size,
-                  )}
-                />
-                {sink.kind !== "own" && (
-                  <path
-                    className="pulse"
-                    d={line(
-                      x.grid + nodeWidth,
-                      sink.from + sink.size / 2,
-                      x.sink,
-                      sink.centre,
-                    )}
-                  />
-                )}
-              </g>
-            ),
-        )}
+    <div className="flow" ref={ref}>
+      <svg
+        width={width}
+        height={headHeight + body + 4}
+        role="img"
+        aria-label={summary}
+      >
+        <defs>
+          <linearGradient
+            id="to-power"
+            gradientUnits="userSpaceOnUse"
+            x1={x.plant + block}
+            x2={x.grid}
+          >
+            <stop offset="0" className="stop-waste" />
+            <stop offset="0.75" className="stop-power" />
+          </linearGradient>
+          <linearGradient
+            id="to-nothing"
+            gradientUnits="userSpaceOnUse"
+            x1={bar}
+            x2={x.plant}
+          >
+            <stop offset="0" className="stop-waste" stopOpacity="0.55" />
+            <stop offset="1" className="stop-waste" stopOpacity="0.08" />
+          </linearGradient>
+        </defs>
 
-        <rect
-          className="node-waste"
-          x={x.waste}
-          y={barTop}
-          width={nodeWidth}
-          height={bandArea}
+        {!compact && (
+          <ColumnHead x={0} title="Waste" value={`${num(wasteSupply)} t/day`} />
+        )}
+        <ColumnHead
+          x={x.plant}
+          title="Plants"
+          value={`${plants.length} running`}
         />
-        <FlowLabel
-          x={x.waste - 10}
-          y={height / 2}
-          anchor="end"
-          name="City waste"
-          detail={`${num(wasteSupply)} t/day`}
+        <ColumnHead
+          x={x.grid}
+          title="Power"
+          value={`${num(grossMwhPerDay)} MWh/day`}
         />
+
+        {!compact && (
+          <>
+            {sources.map((item) => (
+              <path
+                key={item.id}
+                className={item.unused ? "ribbon-unused" : "ribbon-waste"}
+                d={ribbon(
+                  bar,
+                  item.wasteFrom,
+                  x.plant,
+                  item.centre - item.wasteSize / 2,
+                  item.wasteSize,
+                )}
+              />
+            ))}
+            <rect
+              className="bar-waste"
+              y={barTop}
+              width={bar}
+              height={area}
+              rx="2"
+            />
+          </>
+        )}
 
         {sources.map((item) =>
           item.unused ? (
-            <g key={item.id}>
-              <rect
-                className="node-unused"
-                x={x.plant}
-                y={item.wasteTo}
-                width={nodeWidth}
-                height={Math.max(item.wasteSize, 2)}
-              />
-              <FlowLabel
-                x={x.plant + 18}
-                y={item.centre}
-                name="No plant for it"
-                detail={`${num(unused)} t/day`}
-              />
-            </g>
+            <text
+              key={item.id}
+              className="flow-small"
+              x={x.plant + 14}
+              y={item.centre}
+              dy="0.35em"
+            >
+              {num(unused)} t/day not needed
+            </text>
           ) : (
             <g key={item.id}>
-              <rect
-                className="node-plant"
-                x={x.plant}
-                y={item.centre - item.size / 2}
-                width={nodeWidth}
-                height={Math.max(item.size, 2)}
+              <path
+                fill="url(#to-power)"
+                d={ribbon(
+                  x.plant + block - 4,
+                  item.centre - item.powerSize / 2,
+                  x.grid,
+                  item.powerTo,
+                  item.powerSize,
+                )}
               />
-              <FlowLabel
-                x={x.plant + 18}
+              <rect
+                className="plant-block"
+                x={x.plant}
+                y={item.centre - item.slot / 2}
+                width={block}
+                height={item.slot}
+                rx="6"
+              />
+              <Label
+                x={x.plant + 12}
                 y={item.centre}
                 name={item.name}
-                detail={`${num(item.dailyWasteTonnes)} t makes ${mwh(item.power)}`}
+                space={block - 22}
+                twoLines={compact}
+                detail={
+                  compact
+                    ? `${num(item.dailyWasteTonnes)} t/day`
+                    : `${num(item.dailyWasteTonnes)} t → ${num(item.power)} MWh`
+                }
               />
             </g>
           ),
         )}
 
+        {sinks.map((sink) => {
+          const short = sink.need > sink.value + 0.05;
+          return (
+            <g key={sink.id}>
+              {sink.size > 0.3 && (
+                <path
+                  className={sink.own ? "ribbon-own" : "ribbon-power"}
+                  d={ribbon(
+                    x.grid + bar,
+                    sink.from,
+                    x.sink,
+                    sink.centre - sink.size / 2,
+                    sink.size,
+                  )}
+                />
+              )}
+              <rect
+                className={sink.own ? "bar-own" : "bar-power"}
+                x={x.sink}
+                y={sink.centre - Math.max(sink.size, 3) / 2}
+                width={bar}
+                height={Math.max(sink.size, 3)}
+                rx="2"
+              />
+              <Label
+                x={x.sink + bar + 10}
+                y={sink.centre}
+                name={sink.name}
+                space={sinkText - 12}
+                twoLines={compact}
+                short={short}
+                detail={`${short ? `${num(sink.value, 1)} of ${num(sink.need, 1)}` : num(sink.value, 1)} MWh`}
+              />
+            </g>
+          );
+        })}
         <rect
-          className="node-power"
+          className="bar-grid"
           x={x.grid}
           y={barTop}
-          width={nodeWidth}
-          height={bandArea}
+          width={bar}
+          height={area}
+          rx="2"
         />
-        <text
-          className="flow-name"
-          x={x.grid + nodeWidth / 2}
-          y={barTop - 10}
-          textAnchor="middle"
-        >
-          {mwh(grossMwhPerDay)} a day
-        </text>
-
-        {sinks.map((sink) => (
-          <g key={sink.id}>
-            <rect
-              className={`node-${sink.kind}`}
-              x={x.sink}
-              y={sink.centre - Math.max(sink.size, 2) / 2}
-              width={nodeWidth}
-              height={Math.max(sink.size, 2)}
-            />
-            <FlowLabel
-              x={x.sink + 18}
-              y={sink.centre}
-              name={sink.name}
-              detail={
-                sink.need > sink.value + 0.05
-                  ? `${num(sink.value, 1)} of ${mwh(sink.need)}`
-                  : mwh(sink.value)
-              }
-              short={sink.need > sink.value + 0.05}
-            />
-          </g>
-        ))}
       </svg>
     </div>
   );
 }
 
-function FlowLabel({ x, y, name, detail, anchor = "start", short }) {
-  const shown = name.length > 24 ? `${name.slice(0, 23)}…` : name;
+function ColumnHead({ x, title, value }) {
   return (
-    <text x={x} y={y} textAnchor={anchor}>
-      <title>{name}</title>
-      <tspan className="flow-name" x={x} dy="-0.2em">
-        {shown}
+    <text x={x}>
+      <tspan className="flow-small" x={x} y="13">
+        {title}
       </tspan>
-      <tspan
-        className={short ? "flow-detail flow-short" : "flow-detail"}
-        x={x}
-        dy="1.2em"
-      >
-        {detail}
+      <tspan className="flow-head" x={x} y="33">
+        {value}
       </tspan>
     </text>
   );

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import Icon from "./components/Icon.jsx";
 import CostView from "./components/CostView.jsx";
 import PortfolioView from "./components/PortfolioView.jsx";
 import SourcesView from "./components/SourcesView.jsx";
@@ -70,50 +71,46 @@ export default function App() {
         grantCrore: 0,
       },
     });
-    setView("cost");
+    openView("cost");
+  }
+
+  function openView(next) {
+    setView(next);
     window.scrollTo({ top: 0 });
+  }
+
+  function reset() {
+    const before = scenario;
+    setScenario(sampleScenario);
+    setNotice({
+      text: "Back to the sample scenario.",
+      undo: () => setScenario(before),
+    });
   }
 
   return (
     <>
       <header className="masthead">
-        <div className="masthead-inner">
-          <span className="brand">
-            <img src="/favicon.svg" alt="" width="28" height="28" />
-            WattCycle
-          </span>
-          <nav aria-label="Views">
-            {Object.entries(views).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                aria-current={view === key ? "page" : undefined}
-                onClick={() => setView(key)}
-              >
-                {label}
-              </button>
-            ))}
-          </nav>
-          <div className="masthead-actions">
-            <button type="button" className="quiet" onClick={share}>
-              Copy link
-            </button>
+        <span className="brand">
+          <img src="/favicon.svg" alt="" width="26" height="26" />
+          WattCycle
+        </span>
+        <nav aria-label="Views">
+          {Object.entries(views).map(([key, label]) => (
             <button
+              key={key}
               type="button"
-              className="quiet"
-              onClick={() => {
-                const before = scenario;
-                setScenario(sampleScenario);
-                setNotice({
-                  text: "Back to the sample scenario.",
-                  undo: () => setScenario(before),
-                });
-              }}
+              aria-current={view === key ? "page" : undefined}
+              onClick={() => openView(key)}
             >
-              Reset
+              {label}
             </button>
-            <ThemeButton />
-          </div>
+          ))}
+        </nav>
+        <div className="masthead-actions">
+          <IconButton icon="link" label="Copy link" onClick={share} />
+          <IconButton icon="reset" label="Reset to sample" onClick={reset} />
+          <ThemeButton />
         </div>
       </header>
 
@@ -136,10 +133,6 @@ export default function App() {
         )}
         {view === "sources" && <SourcesView />}
       </main>
-
-      <footer>
-        An indicative planning tool, not a CERC tariff determination.
-      </footer>
 
       <div className="notice-region" role="status">
         {notice && (
@@ -170,6 +163,20 @@ export default function App() {
   );
 }
 
+function IconButton({ icon, label, onClick }) {
+  return (
+    <button
+      type="button"
+      className="icon-button"
+      onClick={onClick}
+      title={label}
+      aria-label={label}
+    >
+      <Icon name={icon} size={19} />
+    </button>
+  );
+}
+
 function ThemeButton() {
   const systemDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
   const [theme, setTheme] = useState(
@@ -177,9 +184,9 @@ function ThemeButton() {
   );
   const next = theme === "dark" ? "light" : "dark";
   return (
-    <button
-      type="button"
-      className="quiet"
+    <IconButton
+      icon={next === "dark" ? "moon" : "sun"}
+      label={`Switch to ${next} mode`}
       onClick={() => {
         document.documentElement.dataset.theme = next;
         try {
@@ -189,8 +196,6 @@ function ThemeButton() {
         }
         setTheme(next);
       }}
-    >
-      {next === "dark" ? "Night mode" : "Day mode"}
-    </button>
+    />
   );
 }

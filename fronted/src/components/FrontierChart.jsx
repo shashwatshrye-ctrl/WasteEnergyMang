@@ -21,7 +21,7 @@ const axes = {
   },
 };
 
-const height = 290;
+const height = 300;
 const pad = { top: 26, right: 14, bottom: 46, left: 42 };
 
 /** Best output at every limit. The optimizer's table answers all of them at once. */
@@ -71,8 +71,8 @@ export default function FrontierChart({
   }
 
   return (
-    <section className="card frontier">
-      <div className="card-head">
+    <section className="frontier">
+      <div className="section-head">
         <h2>What a bigger limit buys</h2>
         <div className="segmented" role="group" aria-label="Limit to explore">
           {Object.entries(axes).map(([key, { tab }]) => (
@@ -90,7 +90,7 @@ export default function FrontierChart({
           ))}
         </div>
       </div>
-      <p className="card-note">
+      <p className="quiet-note">
         Each step is a different best mix, in GWh a year. Click one to use it.
       </p>
       <div className="plot" ref={ref}>

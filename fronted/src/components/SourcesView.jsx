@@ -53,6 +53,10 @@ export default function SourcesView() {
   return (
     <div className="prose">
       <h1>Method and sources</h1>
+      <p>
+        WattCycle is an indicative planning tool, not a CERC tariff
+        determination.
+      </p>
 
       <section>
         <h2>Choosing the plants</h2>

@@ -1,6 +1,7 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
-import "@fontsource-variable/anek-latin/wdth.css";
+import "@fontsource-variable/dm-sans/opsz.css";
+import "@fontsource-variable/manrope/wght.css";
 import App from "./App.jsx";
 import "./styles.css";
 
