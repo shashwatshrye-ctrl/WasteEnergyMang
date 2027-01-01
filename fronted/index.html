@@ -3,12 +3,19 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#f6f7f2" />
+    <meta name="color-scheme" content="light dark" />
     <meta
       name="description"
-      content="Plan waste-to-energy projects with a C++ power portfolio optimizer."
+      content="Choose which waste-to-energy plants to build, see where the power goes, and price it over 20 years."
     />
-    <title>WattCycle — Waste energy planner</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <title>WattCycle: waste-to-energy planner</title>
+    <script>
+      try {
+        const theme = localStorage.getItem("wattcycle:theme");
+        if (theme) document.documentElement.dataset.theme = theme;
+      } catch {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <vector>
+
 namespace wasteenergy {
 
 struct RegulatoryNorms {
@@ -12,6 +14,8 @@ struct RegulatoryNorms {
     inline static constexpr int firstPeriodDepreciationYears = 15;
     inline static constexpr double salvageValuePercent = 10.0;
     inline static constexpr double returnOnEquityPercent = 14.0;
+    inline static constexpr double receivablesDays = 45.0;
+    inline static constexpr double maintenanceSparesPercentOfOm = 15.0;
 };
 
 struct ProjectInputs {
@@ -37,6 +41,36 @@ struct ProjectEstimate {
     double grossedUpReturnOnEquityPercent = 0.0;
 };
 
+// Inputs beyond ProjectInputs that are needed to price a unit of electricity
+// across the whole useful life.
+struct LifetimeInputs {
+    double debtSharePercent = 70.0;
+    double omPercentOfCapital = 8.5;
+    double omEscalationPercent = 5.25;
+    double auxiliaryConsumptionPercent = 15.0;
+    double tippingFeeRupeesPerTonne = 0.0;
+};
+
+struct LifetimeYear {
+    int year = 0;
+    double depreciationCrore = 0.0;
+    double loanInterestCrore = 0.0;
+    double returnOnEquityCrore = 0.0;
+    double omCrore = 0.0;
+    double workingCapitalInterestCrore = 0.0;
+    double tippingIncomeCrore = 0.0;
+    double revenueRequiredCrore = 0.0;
+    double loanOutstandingCrore = 0.0;
+    double costRupeesPerKwh = 0.0;
+};
+
+struct LifetimeResult {
+    double netGenerationMwhPerYear = 0.0;
+    double discountRatePercent = 0.0;
+    double levelisedCostRupeesPerKwh = 0.0;
+    std::vector<LifetimeYear> years;
+};
+
 struct WastePlantOption {
     double capacityMw = 0.0;
     double capacityUtilizationPercent = 0.0;
@@ -57,6 +91,17 @@ struct OptimizationResult {
     double approximateWasteUsedTonnesPerDay = 0.0;
     int selectedIndices[16]{};
     int selectedCount = 0;
+};
+
+// One step of a frontier: the smallest limit at which this output is reachable.
+struct FrontierPoint {
+    double limit = 0.0;
+    double annualGenerationMwh = 0.0;
+};
+
+struct PortfolioFrontiers {
+    std::vector<FrontierPoint> byCapitalCrore;
+    std::vector<FrontierPoint> byWasteTonnesPerDay;
 };
 
 struct PriorityLoadOption {
@@ -81,14 +126,26 @@ struct DispatchInputs {
 struct DispatchResult {
     double availableGenerationMwhPerDay = 0.0;
     double remainingEnergyMwhPerDay = 0.0;
+    // Assumes the whole surplus can be shifted to lamp hours.
     int streetLampsPowered = 0;
+    // Steady plant output and no storage: only surplus made at night counts.
+    int streetLampsWithoutStorage = 0;
     LoadAllocation loads[16]{};
     int loadCount = 0;
     int queueOrder[16]{};
 };
 
 ProjectEstimate estimateProject(const ProjectInputs& inputs);
+LifetimeResult projectLifetime(
+    const ProjectInputs& inputs,
+    const LifetimeInputs& lifetime);
 OptimizationResult optimizePortfolio(
+    const OptimizationInputs& inputs,
+    const WastePlantOption* plants,
+    int plantCount);
+// Best output at every capital budget (waste held at its limit) and at every
+// waste supply (budget held at its limit), from zero up to building everything.
+PortfolioFrontiers portfolioFrontiers(
     const OptimizationInputs& inputs,
     const WastePlantOption* plants,
     int plantCount);

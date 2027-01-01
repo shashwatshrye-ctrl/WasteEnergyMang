@@ -1,5 +1,6 @@
 #include "backend.h"
 
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
@@ -126,6 +127,66 @@ void testPortfolioOptimization() {
            "An empty project set should return a valid zero-generation plan.");
 }
 
+void testFrontiersAgreeWithOptimizer() {
+    const wasteenergy::WastePlantOption plants[] = {
+        {20.0, 80.0, 300.0, 110.0},
+        {14.0, 80.0, 200.0, 50.0},
+        {7.0, 80.0, 100.0, 50.0},
+        {5.0, 80.0, 100.0, 40.0}};
+    const auto frontiers =
+        wasteenergy::portfolioFrontiers({100.0, 300.0}, plants, 4);
+
+    for (const auto& point : frontiers.byCapitalCrore) {
+        const auto plan = wasteenergy::optimizePortfolio({point.limit, 300.0}, plants, 4);
+        expect(nearlyEqual(plan.annualGenerationMwh, point.annualGenerationMwh),
+               "Each capital step should match an optimization at that budget.");
+    }
+    for (const auto& point : frontiers.byWasteTonnesPerDay) {
+        const auto plan = wasteenergy::optimizePortfolio({100.0, point.limit}, plants, 4);
+        expect(nearlyEqual(plan.annualGenerationMwh, point.annualGenerationMwh),
+               "Each waste step should match an optimization at that supply.");
+    }
+}
+
+void testDispatchOrder() {
+    const wasteenergy::PriorityLoadOption loads[] = {
+        {0, 2, 50.0}, {1, 5, 30.0}, {2, 2, 20.0}, {3, 4, 10.0}};
+    const auto result = wasteenergy::dispatchGeneration({96.0, 100.0, 12.0}, loads, 4);
+    expect(result.queueOrder[0] == 1 && result.queueOrder[1] == 3 &&
+               result.queueOrder[2] == 0 && result.queueOrder[3] == 2,
+           "Higher tiers go first and equal tiers keep their listed order.");
+    expect(nearlyEqual(result.loads[2].allocatedMwhPerDay, 6.0),
+           "The last load should receive only what is left.");
+
+    const auto surplus = wasteenergy::dispatchGeneration({12.0, 100.0, 12.0}, nullptr, 0);
+    expect(surplus.streetLampsPowered == 10000 && surplus.streetLampsWithoutStorage == 5000,
+           "Without storage only the surplus made during lamp hours is usable.");
+}
+
+void testLifetimeCost() {
+    const wasteenergy::ProjectInputs project{
+        10.0, 80.0, 250.0, 330, 220.0, 0.0, 1, 8.5, 15.0};
+    const auto result = wasteenergy::projectLifetime(project, {});
+    expect(result.years.size() == 20, "The schedule should cover the 20-year useful life.");
+    expect(nearlyEqual(result.years[14].loanOutstandingCrore, 0.0),
+           "A 70% loan should be repaid within its 15-year tenure.");
+
+    double lowest = result.years[0].costRupeesPerKwh;
+    double highest = lowest;
+    for (const auto& year : result.years) {
+        const double parts = year.depreciationCrore + year.loanInterestCrore +
+                             year.returnOnEquityCrore + year.omCrore +
+                             year.workingCapitalInterestCrore - year.tippingIncomeCrore;
+        expect(nearlyEqual(parts, year.revenueRequiredCrore),
+               "Cost components should add up to the revenue required.");
+        lowest = std::min(lowest, year.costRupeesPerKwh);
+        highest = std::max(highest, year.costRupeesPerKwh);
+    }
+    expect(result.levelisedCostRupeesPerKwh > lowest &&
+               result.levelisedCostRupeesPerKwh < highest,
+           "Levelised cost should lie between the cheapest and dearest years.");
+}
+
 void testOptimizerValidation() {
     const wasteenergy::WastePlantOption plant{1.0, 80.0, 10.0, 1.0};
     expectInvalid(
@@ -150,7 +211,10 @@ int main() {
         testLaterDepreciationYears();
         testInputValidation();
         testPortfolioOptimization();
+        testFrontiersAgreeWithOptimizer();
         testOptimizerValidation();
+        testDispatchOrder();
+        testLifetimeCost();
     } catch (const std::exception& error) {
         std::cerr << "Backend test failed: " << error.what() << '\n';
         return 1;

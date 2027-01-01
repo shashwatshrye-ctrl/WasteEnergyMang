@@ -4,6 +4,8 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
+#include <queue>
 #include <stdexcept>
 #include <vector>
 
@@ -116,16 +118,140 @@ ProjectEstimate estimateProject(const ProjectInputs& inputs) {
     return estimate;
 }
 
-OptimizationResult optimizePortfolio(
+LifetimeResult projectLifetime(
+    const ProjectInputs& inputs,
+    const LifetimeInputs& lifetime) {
+    requireFinite(lifetime.debtSharePercent, "Debt share must be a finite number.");
+    requireFinite(lifetime.omPercentOfCapital, "O&M cost must be a finite number.");
+    requireFinite(lifetime.omEscalationPercent, "O&M escalation must be a finite number.");
+    requireFinite(lifetime.auxiliaryConsumptionPercent,
+                  "Auxiliary consumption must be a finite number.");
+    requireFinite(lifetime.tippingFeeRupeesPerTonne, "Tipping fee must be a finite number.");
+
+    if (lifetime.debtSharePercent < 0.0 || lifetime.debtSharePercent > 100.0) {
+        throw std::invalid_argument("Debt share must be between 0% and 100%.");
+    }
+    if (lifetime.omPercentOfCapital < 0.0 || lifetime.omPercentOfCapital > 100.0) {
+        throw std::invalid_argument("O&M cost must be between 0% and 100% of capital cost.");
+    }
+    if (lifetime.omEscalationPercent < 0.0 || lifetime.omEscalationPercent > 50.0) {
+        throw std::invalid_argument("O&M escalation must be between 0% and 50%.");
+    }
+    if (lifetime.auxiliaryConsumptionPercent < 0.0 ||
+        lifetime.auxiliaryConsumptionPercent >= 100.0) {
+        throw std::invalid_argument(
+            "Auxiliary consumption must be at least 0% and less than 100%.");
+    }
+    if (lifetime.tippingFeeRupeesPerTonne < 0.0) {
+        throw std::invalid_argument("Tipping fee cannot be negative.");
+    }
+
+    constexpr double rupeesPerCrore = 1e7;
+    constexpr double rupeesPerKwhFromCrorePerMwh = 1e4;
+
+    ProjectInputs yearInputs = inputs;
+    yearInputs.projectYear = 1;
+    const ProjectEstimate base = estimateProject(yearInputs);
+
+    const double debtShare = lifetime.debtSharePercent / 100.0;
+    const double loanRate = base.loanInterestRatePercent / 100.0;
+    const double workingCapitalRate = base.workingCapitalInterestRatePercent / 100.0;
+    const double receivablesShare = RegulatoryNorms::receivablesDays / 365.0;
+    const double omHeldShare =
+        1.0 / 12.0 + RegulatoryNorms::maintenanceSparesPercentOfOm / 100.0;
+    const double equityCrore = base.eligibleCapitalCostCrore * (1.0 - debtShare);
+    const double returnOnEquityCrore =
+        equityCrore * base.grossedUpReturnOnEquityPercent / 100.0;
+    const double tippingIncomeCrore =
+        base.annualWasteTonnes * lifetime.tippingFeeRupeesPerTonne / rupeesPerCrore;
+
+    LifetimeResult result;
+    result.netGenerationMwhPerYear =
+        base.annualGenerationMwh * (1.0 - lifetime.auxiliaryConsumptionPercent / 100.0);
+    result.discountRatePercent =
+        debtShare * base.loanInterestRatePercent * (1.0 - inputs.matRatePercent / 100.0) +
+        (1.0 - debtShare) * RegulatoryNorms::returnOnEquityPercent;
+    result.years.reserve(RegulatoryNorms::mswUsefulLifeYears);
+
+    double loanCrore = base.eligibleCapitalCostCrore * debtShare;
+    double omCrore = inputs.capitalCostCrore * lifetime.omPercentOfCapital / 100.0;
+    double discountFactor = 1.0;
+    double discountedRevenue = 0.0;
+    double discountedGeneration = 0.0;
+
+    for (int year = 1; year <= RegulatoryNorms::mswUsefulLifeYears; ++year) {
+        yearInputs.projectYear = year;
+
+        LifetimeYear entry;
+        entry.year = year;
+        entry.depreciationCrore = estimateProject(yearInputs).annualDepreciationCrore;
+        entry.returnOnEquityCrore = returnOnEquityCrore;
+        entry.omCrore = omCrore;
+        entry.tippingIncomeCrore = tippingIncomeCrore;
+
+        // Loan repayment is deemed equal to the depreciation allowed that year.
+        const double repayment = std::min(loanCrore, entry.depreciationCrore);
+        entry.loanInterestCrore = (loanCrore - repayment / 2.0) * loanRate;
+        loanCrore -= repayment;
+        entry.loanOutstandingCrore = loanCrore;
+
+        // Receivables depend on revenue, which includes the interest on those
+        // receivables, so revenue is solved for directly.
+        const double beforeReceivables =
+            entry.depreciationCrore + entry.loanInterestCrore +
+            entry.returnOnEquityCrore + omCrore +
+            workingCapitalRate * omCrore * omHeldShare - tippingIncomeCrore;
+        entry.revenueRequiredCrore =
+            beforeReceivables > 0.0
+                ? beforeReceivables / (1.0 - workingCapitalRate * receivablesShare)
+                : beforeReceivables;
+        entry.workingCapitalInterestCrore =
+            workingCapitalRate *
+            (omCrore * omHeldShare +
+             receivablesShare * std::max(0.0, entry.revenueRequiredCrore));
+        entry.costRupeesPerKwh = entry.revenueRequiredCrore /
+                                 result.netGenerationMwhPerYear *
+                                 rupeesPerKwhFromCrorePerMwh;
+        requireFinite(entry.costRupeesPerKwh, "Calculated unit cost exceeds the supported range.");
+
+        discountedRevenue += entry.revenueRequiredCrore * discountFactor;
+        discountedGeneration += result.netGenerationMwhPerYear * discountFactor;
+        discountFactor /= 1.0 + result.discountRatePercent / 100.0;
+        omCrore *= 1.0 + lifetime.omEscalationPercent / 100.0;
+        result.years.push_back(entry);
+    }
+
+    result.levelisedCostRupeesPerKwh =
+        discountedRevenue / discountedGeneration * rupeesPerKwhFromCrorePerMwh;
+    requireFinite(result.levelisedCostRupeesPerKwh,
+                  "Calculated levelised cost exceeds the supported range.");
+    return result;
+}
+
+namespace {
+
+constexpr int maxPlants = 16;
+constexpr double budgetStepCrore = 0.5;
+constexpr double wasteStepTonnesPerDay = 10.0;
+constexpr double maxBudgetCrore = 2000.0;
+constexpr double maxWasteTonnesPerDay = 10000.0;
+
+// The portfolio problem rounded onto the knapsack grid: limits down, plant
+// needs up, so a plan that fits the grid always fits the real limits.
+struct KnapsackGrid {
+    int budgetSteps = 0;
+    int wasteSteps = 0;
+    int totalBudgetUnits = 0;
+    int totalWasteUnits = 0;
+    int budgetUnits[maxPlants]{};
+    int wasteUnits[maxPlants]{};
+    double annualGeneration[maxPlants]{};
+};
+
+KnapsackGrid buildGrid(
     const OptimizationInputs& inputs,
     const WastePlantOption* plants,
     int plantCount) {
-    constexpr int maxPlants = 16;
-    constexpr double budgetStepCrore = 0.5;
-    constexpr double wasteStepTonnesPerDay = 10.0;
-    constexpr double maxBudgetCrore = 2000.0;
-    constexpr double maxWasteTonnesPerDay = 10000.0;
-
     requireFinite(inputs.capitalBudgetCrore, "Capital budget must be a finite number.");
     requireFinite(inputs.availableWasteTonnesPerDay, "Available waste must be a finite number.");
     if (inputs.capitalBudgetCrore < 0.0 || inputs.capitalBudgetCrore > maxBudgetCrore) {
@@ -139,22 +265,11 @@ OptimizationResult optimizePortfolio(
         throw std::invalid_argument("The optimizer accepts between 0 and 16 plant options.");
     }
 
-    const int budgetSteps = static_cast<int>(
+    KnapsackGrid grid;
+    grid.budgetSteps = static_cast<int>(
         std::floor(inputs.capitalBudgetCrore / budgetStepCrore + 1e-10));
-    const int wasteSteps = static_cast<int>(
+    grid.wasteSteps = static_cast<int>(
         std::floor(inputs.availableWasteTonnesPerDay / wasteStepTonnesPerDay + 1e-10));
-    const std::size_t wasteWidth = static_cast<std::size_t>(wasteSteps + 1);
-    const std::size_t stateCount =
-        static_cast<std::size_t>(budgetSteps + 1) * wasteWidth;
-
-    std::vector<double> bestGeneration(stateCount, -1.0);
-    bestGeneration[0] = 0.0;
-    std::vector<std::uint8_t> selectedAtStage(
-        static_cast<std::size_t>(plantCount) * stateCount, 0);
-
-    int budgetUnits[16]{};
-    int wasteUnits[16]{};
-    double annualGeneration[16]{};
 
     for (int i = 0; i < plantCount; ++i) {
         const auto& plant = plants[i];
@@ -183,15 +298,65 @@ OptimizationResult optimizePortfolio(
                 "Plant capital cost must be greater than 0 and at most 2000 crore.");
         }
 
-        budgetUnits[i] = static_cast<int>(
+        grid.budgetUnits[i] = static_cast<int>(
             std::ceil(plant.capitalCostCrore / budgetStepCrore - 1e-10));
-        wasteUnits[i] = static_cast<int>(
+        grid.wasteUnits[i] = static_cast<int>(
             std::ceil(plant.dailyWasteTonnes / wasteStepTonnesPerDay - 1e-10));
-        annualGeneration[i] =
+        grid.annualGeneration[i] =
             plant.capacityMw * RegulatoryNorms::hoursPerYear *
             plant.capacityUtilizationPercent / 100.0;
-        requireFinite(annualGeneration[i], "Calculated generation exceeds the supported range.");
+        requireFinite(grid.annualGeneration[i], "Calculated generation exceeds the supported range.");
+        grid.totalBudgetUnits += grid.budgetUnits[i];
+        grid.totalWasteUnits += grid.wasteUnits[i];
     }
+    return grid;
+}
+
+// Best generation within every (budget, waste) pair up to the given sizes.
+std::vector<double> bestWithin(
+    const KnapsackGrid& grid,
+    int plantCount,
+    int budgetSteps,
+    int wasteSteps) {
+    const std::size_t width = static_cast<std::size_t>(wasteSteps) + 1;
+    std::vector<double> best((static_cast<std::size_t>(budgetSteps) + 1) * width, 0.0);
+    for (int i = 0; i < plantCount; ++i) {
+        for (int budget = budgetSteps; budget >= grid.budgetUnits[i]; --budget) {
+            double* target = &best[static_cast<std::size_t>(budget) * width];
+            const double* source =
+                &best[static_cast<std::size_t>(budget - grid.budgetUnits[i]) * width];
+            for (int waste = wasteSteps; waste >= grid.wasteUnits[i]; --waste) {
+                target[waste] = std::max(
+                    target[waste],
+                    source[waste - grid.wasteUnits[i]] + grid.annualGeneration[i]);
+            }
+        }
+    }
+    return best;
+}
+
+}  // namespace
+
+OptimizationResult optimizePortfolio(
+    const OptimizationInputs& inputs,
+    const WastePlantOption* plants,
+    int plantCount) {
+    const KnapsackGrid grid = buildGrid(inputs, plants, plantCount);
+    const auto& budgetUnits = grid.budgetUnits;
+    const auto& wasteUnits = grid.wasteUnits;
+    const auto& annualGeneration = grid.annualGeneration;
+
+    // Limits beyond what building every plant would use cannot change the plan.
+    const int budgetSteps = std::min(grid.budgetSteps, grid.totalBudgetUnits);
+    const int wasteSteps = std::min(grid.wasteSteps, grid.totalWasteUnits);
+    const std::size_t wasteWidth = static_cast<std::size_t>(wasteSteps + 1);
+    const std::size_t stateCount =
+        static_cast<std::size_t>(budgetSteps + 1) * wasteWidth;
+
+    std::vector<double> bestGeneration(stateCount, -1.0);
+    bestGeneration[0] = 0.0;
+    std::vector<std::uint8_t> selectedAtStage(
+        static_cast<std::size_t>(plantCount) * stateCount, 0);
 
     for (int i = 0; i < plantCount; ++i) {
         if (budgetUnits[i] > budgetSteps || wasteUnits[i] > wasteSteps) {
@@ -262,6 +427,40 @@ OptimizationResult optimizePortfolio(
     return result;
 }
 
+PortfolioFrontiers portfolioFrontiers(
+    const OptimizationInputs& inputs,
+    const WastePlantOption* plants,
+    int plantCount) {
+    const KnapsackGrid grid = buildGrid(inputs, plants, plantCount);
+    const int budgetCap = std::min(
+        static_cast<int>(maxBudgetCrore / budgetStepCrore), grid.totalBudgetUnits);
+    const int wasteCap = std::min(
+        static_cast<int>(maxWasteTonnesPerDay / wasteStepTonnesPerDay), grid.totalWasteUnits);
+    const int budgetNow = std::min(grid.budgetSteps, budgetCap);
+    const int wasteNow = std::min(grid.wasteSteps, wasteCap);
+
+    PortfolioFrontiers result;
+    const auto addIfBetter = [](std::vector<FrontierPoint>& points, double limit, double value) {
+        if (points.empty() || value > points.back().annualGenerationMwh + 1e-9) {
+            points.push_back({limit, value});
+        }
+    };
+
+    const auto byBudget = bestWithin(grid, plantCount, budgetCap, wasteNow);
+    for (int budget = 0; budget <= budgetCap; ++budget) {
+        const std::size_t row = static_cast<std::size_t>(budget) * (wasteNow + 1);
+        addIfBetter(result.byCapitalCrore, budget * budgetStepCrore, byBudget[row + wasteNow]);
+    }
+
+    const auto byWaste = bestWithin(grid, plantCount, budgetNow, wasteCap);
+    const std::size_t lastRow = static_cast<std::size_t>(budgetNow) * (wasteCap + 1);
+    for (int waste = 0; waste <= wasteCap; ++waste) {
+        addIfBetter(
+            result.byWasteTonnesPerDay, waste * wasteStepTonnesPerDay, byWaste[lastRow + waste]);
+    }
+    return result;
+}
+
 DispatchResult dispatchGeneration(
     const DispatchInputs& inputs,
     const PriorityLoadOption* loads,
@@ -290,19 +489,22 @@ DispatchResult dispatchGeneration(
         double demandMwhPerDay;
     };
 
-    std::vector<QueueItem> queue;
-    queue.reserve(loadCount);
+    // Binary max-heap: highest tier first, then the order the loads were listed.
+    const auto servedLater = [](const QueueItem& a, const QueueItem& b) {
+        if (a.priority != b.priority) {
+            return a.priority < b.priority;
+        }
+        return a.originalIndex > b.originalIndex;
+    };
+    std::priority_queue<QueueItem, std::vector<QueueItem>, decltype(servedLater)> queue(
+        servedLater);
     for (int i = 0; i < loadCount; ++i) {
         requireFinite(loads[i].demandMwhPerDay, "Load demand must be a finite number.");
         if (loads[i].demandMwhPerDay < 0.0) {
             throw std::invalid_argument("Load demand cannot be negative.");
         }
-        queue.push_back({i, loads[i].priority, loads[i].demandMwhPerDay});
+        queue.push({i, loads[i].priority, loads[i].demandMwhPerDay});
     }
-
-    std::stable_sort(queue.begin(), queue.end(), [](const QueueItem& a, const QueueItem& b) {
-        return a.priority > b.priority;
-    });
 
     DispatchResult result;
     result.availableGenerationMwhPerDay = inputs.availableGenerationMwhPerDay;
@@ -317,8 +519,9 @@ DispatchResult dispatchGeneration(
         result.loads[i].allocatedMwhPerDay = 0.0;
     }
 
-    for (int q = 0; q < loadCount; ++q) {
-        const auto& item = queue[q];
+    for (int q = 0; !queue.empty(); ++q) {
+        const QueueItem item = queue.top();
+        queue.pop();
         result.queueOrder[q] = item.originalIndex;
 
         const double toAllocate = std::min(remainingEnergy, item.demandMwhPerDay);
@@ -335,11 +538,14 @@ DispatchResult dispatchGeneration(
     // Daily Wh per lamp = streetLampWattage * streetLampHoursPerNight
     // Daily MWh per lamp = (streetLampWattage * streetLampHoursPerNight) / 1,000,000
     const double energyPerLampMwh = (inputs.streetLampWattage * inputs.streetLampHoursPerNight) / 1000000.0;
-    if (energyPerLampMwh > 0.0 && remainingEnergy > 0.0) {
-        result.streetLampsPowered = static_cast<int>(std::floor(remainingEnergy / energyPerLampMwh));
-    } else {
-        result.streetLampsPowered = 0;
-    }
+    const auto wholeLamps = [energyPerLampMwh](double energyMwh) {
+        const double lamps = std::floor(energyMwh / energyPerLampMwh + 1e-9);
+        return static_cast<int>(
+            std::min(lamps, static_cast<double>(std::numeric_limits<int>::max())));
+    };
+    result.streetLampsPowered = wholeLamps(remainingEnergy);
+    result.streetLampsWithoutStorage =
+        wholeLamps(remainingEnergy * inputs.streetLampHoursPerNight / 24.0);
 
     return result;
 }

@@ -2,11 +2,13 @@
 
 #include <cerrno>
 #include <cmath>
+#include <cstddef>
 #include <cstdlib>
 #include <iomanip>
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -28,12 +30,8 @@ int parseInteger(const char* text) {
     return static_cast<int>(value);
 }
 
-void printEstimate(int argc, char* argv[]) {
-    if (argc != 11) {
-        throw std::invalid_argument("Estimate requires exactly nine numeric inputs.");
-    }
-
-    const wasteenergy::ProjectInputs inputs{
+wasteenergy::ProjectInputs parseProject(char* argv[]) {
+    return {
         parseDouble(argv[2]),
         parseDouble(argv[3]),
         parseDouble(argv[4]),
@@ -43,6 +41,49 @@ void printEstimate(int argc, char* argv[]) {
         parseInteger(argv[8]),
         parseDouble(argv[9]),
         parseDouble(argv[10])};
+}
+
+void printLifetime(int argc, char* argv[]) {
+    if (argc != 16) {
+        throw std::invalid_argument("Lifetime cost requires exactly fourteen numeric inputs.");
+    }
+
+    const auto result = wasteenergy::projectLifetime(
+        parseProject(argv),
+        wasteenergy::LifetimeInputs{
+            parseDouble(argv[11]),
+            parseDouble(argv[12]),
+            parseDouble(argv[13]),
+            parseDouble(argv[14]),
+            parseDouble(argv[15])});
+
+    std::cout << "{\"netGenerationMwhPerYear\":" << result.netGenerationMwhPerYear
+              << ",\"discountRatePercent\":" << result.discountRatePercent
+              << ",\"levelisedCostRupeesPerKwh\":" << result.levelisedCostRupeesPerKwh
+              << ",\"years\":[";
+    for (std::size_t i = 0; i < result.years.size(); ++i) {
+        const auto& year = result.years[i];
+        if (i != 0) std::cout << ',';
+        std::cout << "{\"year\":" << year.year
+                  << ",\"depreciationCrore\":" << year.depreciationCrore
+                  << ",\"loanInterestCrore\":" << year.loanInterestCrore
+                  << ",\"returnOnEquityCrore\":" << year.returnOnEquityCrore
+                  << ",\"omCrore\":" << year.omCrore
+                  << ",\"workingCapitalInterestCrore\":" << year.workingCapitalInterestCrore
+                  << ",\"tippingIncomeCrore\":" << year.tippingIncomeCrore
+                  << ",\"revenueRequiredCrore\":" << year.revenueRequiredCrore
+                  << ",\"loanOutstandingCrore\":" << year.loanOutstandingCrore
+                  << ",\"costRupeesPerKwh\":" << year.costRupeesPerKwh << "}";
+    }
+    std::cout << "]}\n";
+}
+
+void printEstimate(int argc, char* argv[]) {
+    if (argc != 11) {
+        throw std::invalid_argument("Estimate requires exactly nine numeric inputs.");
+    }
+
+    const auto inputs = parseProject(argv);
     const auto estimate = wasteenergy::estimateProject(inputs);
 
     std::cout << "{\"annualWasteTonnes\":" << estimate.annualWasteTonnes
@@ -55,6 +96,16 @@ void printEstimate(int argc, char* argv[]) {
               << estimate.workingCapitalInterestRatePercent
               << ",\"grossedUpReturnOnEquityPercent\":"
               << estimate.grossedUpReturnOnEquityPercent << "}\n";
+}
+
+void printFrontier(const std::vector<wasteenergy::FrontierPoint>& points) {
+    std::cout << '[';
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        if (i != 0) std::cout << ',';
+        std::cout << "{\"limit\":" << points[i].limit
+                  << ",\"annualGenerationMwh\":" << points[i].annualGenerationMwh << "}";
+    }
+    std::cout << ']';
 }
 
 void printOptimization(int argc, char* argv[]) {
@@ -80,10 +131,9 @@ void printOptimization(int argc, char* argv[]) {
             parseDouble(argv[offset + 3])};
     }
 
-    const auto result = wasteenergy::optimizePortfolio(
-        wasteenergy::OptimizationInputs{budget, availableWaste},
-        plants,
-        plantCount);
+    const wasteenergy::OptimizationInputs limits{budget, availableWaste};
+    const auto result = wasteenergy::optimizePortfolio(limits, plants, plantCount);
+    const auto frontiers = wasteenergy::portfolioFrontiers(limits, plants, plantCount);
 
     std::cout << "{\"annualGenerationMwh\":" << result.annualGenerationMwh
               << ",\"dailyWasteTonnes\":" << result.dailyWasteTonnes
@@ -99,7 +149,11 @@ void printOptimization(int argc, char* argv[]) {
         }
         std::cout << result.selectedIndices[i];
     }
-    std::cout << "]}\n";
+    std::cout << "],\"capitalFrontier\":";
+    printFrontier(frontiers.byCapitalCrore);
+    std::cout << ",\"wasteFrontier\":";
+    printFrontier(frontiers.byWasteTonnesPerDay);
+    std::cout << "}\n";
 }
 
 void printDispatch(int argc, char* argv[]) {
@@ -134,6 +188,7 @@ void printDispatch(int argc, char* argv[]) {
     std::cout << "{\"availableGenerationMwhPerDay\":" << result.availableGenerationMwhPerDay
               << ",\"remainingEnergyMwhPerDay\":" << result.remainingEnergyMwhPerDay
               << ",\"streetLampsPowered\":" << result.streetLampsPowered
+              << ",\"streetLampsWithoutStorage\":" << result.streetLampsWithoutStorage
               << ",\"loads\":[";
     for (int i = 0; i < result.loadCount; ++i) {
         if (i != 0) std::cout << ',';
@@ -157,12 +212,14 @@ int main(int argc, char* argv[]) {
     std::cout << std::setprecision(15);
     try {
         if (argc < 2) {
-            throw std::invalid_argument("Choose the estimate, optimize, or dispatch API operation.");
+            throw std::invalid_argument("Choose the estimate, lifetime, optimize, or dispatch API operation.");
         }
 
         const std::string operation(argv[1]);
         if (operation == "estimate") {
             printEstimate(argc, argv);
+        } else if (operation == "lifetime") {
+            printLifetime(argc, argv);
         } else if (operation == "optimize") {
             printOptimization(argc, argv);
         } else if (operation == "dispatch") {

@@ -1,123 +1,196 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import CostView from "./components/CostView.jsx";
+import PortfolioView from "./components/PortfolioView.jsx";
+import SourcesView from "./components/SourcesView.jsx";
 import {
-  MetricsRow,
-  PageFooter,
-  PageIntro,
-  Sidebar,
-  Topbar,
-} from "./components/AppChrome.jsx";
-import DispatchPanel from "./components/DispatchPanel.jsx";
-import EstimateView from "./components/EstimateView.jsx";
-import PortfolioPlanner from "./components/PortfolioPlanner.jsx";
-import {
-  CercReferenceDialog,
-  ReferenceResources,
-} from "./components/ReferenceResources.jsx";
-import useWasteEnergyPlanner from "./hooks/useWasteEnergyPlanner.js";
+  loadScenario,
+  sampleScenario,
+  saveScenario,
+  shareLink,
+} from "./scenario.js";
 
-function App() {
-  const [activeView, setActiveView] = useState("optimizer");
-  const [showCercReference, setShowCercReference] = useState(false);
-  const planner = useWasteEnergyPlanner();
-  const {
-    plants,
-    capitalBudgetCrore,
-    availableWasteTonnesPerDay,
-    optimization,
-    optimizerLoading,
-    optimizerError,
-    loads,
-    streetLampWattage,
-    setStreetLampWattage,
-    streetLampHoursPerNight,
-    setStreetLampHoursPerNight,
-    dispatch,
-    dispatchLoading,
-    dispatchError,
-    estimateInputs,
-    estimate,
-    estimateLoading,
-    estimateError,
-    selectedPlantIds,
-    updateCapitalBudget,
-    updateWasteSupply,
-    updatePlant,
-    addPlant,
-    removePlant,
-    runDispatch,
-    runOptimization,
-    updateLoad,
-    updateEstimateInput,
-    runEstimate,
-  } = planner;
+const views = {
+  plan: "Portfolio",
+  cost: "Cost of power",
+  sources: "Method and sources",
+};
+
+export default function App() {
+  const [view, setView] = useState("plan");
+  const [scenario, setScenario] = useState(loadScenario);
+  const [notice, setNotice] = useState(null);
+  const latest = useRef(scenario);
+  latest.current = scenario;
+
+  useEffect(() => saveScenario(scenario), [scenario]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), 7000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
+  const update = (changes) =>
+    setScenario((current) => ({ ...current, ...changes }));
+
+  /** Applies a change that removes something, and offers to put it back. */
+  function updateWithUndo(changes, text) {
+    const before = latest.current;
+    update(changes);
+    setNotice({ text, undo: () => setScenario(before) });
+  }
+
+  async function share() {
+    const link = shareLink(scenario);
+    try {
+      await navigator.clipboard.writeText(link);
+      setNotice({ text: "Link copied. It opens this exact scenario." });
+    } catch {
+      setNotice({
+        text: "Your browser blocked copying. Copy this link:",
+        link,
+      });
+    }
+  }
+
+  function openCost(plant) {
+    const {
+      capacityMw,
+      capacityUtilizationPercent,
+      dailyWasteTonnes,
+      capitalCostCrore,
+    } = plant;
+    update({
+      project: {
+        ...scenario.project,
+        plantCapacityMw: capacityMw,
+        capacityUtilizationPercent,
+        dailyWasteTonnes,
+        capitalCostCrore,
+        grantCrore: 0,
+      },
+    });
+    setView("cost");
+    window.scrollTo({ top: 0 });
+  }
 
   return (
-    <div className="app-shell">
-      <Sidebar
-        activeView={activeView}
-        onViewChange={setActiveView}
-        onOpenReference={() => setShowCercReference(true)}
-      />
-      <main className="main-content" id="overview">
-        <Topbar activeView={activeView} />
+    <>
+      <header className="masthead">
+        <div className="masthead-inner">
+          <span className="brand">
+            <img src="/favicon.svg" alt="" width="28" height="28" />
+            WattCycle
+          </span>
+          <nav aria-label="Views">
+            {Object.entries(views).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                aria-current={view === key ? "page" : undefined}
+                onClick={() => setView(key)}
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
+          <div className="masthead-actions">
+            <button type="button" className="quiet" onClick={share}>
+              Copy link
+            </button>
+            <button
+              type="button"
+              className="quiet"
+              onClick={() => {
+                const before = scenario;
+                setScenario(sampleScenario);
+                setNotice({
+                  text: "Back to the sample scenario.",
+                  undo: () => setScenario(before),
+                });
+              }}
+            >
+              Reset
+            </button>
+            <ThemeButton />
+          </div>
+        </div>
+      </header>
 
-        <section className="page-wrap">
-          <PageIntro activeView={activeView} />
-          <MetricsRow plantCount={plants.length} />
-
-          {activeView === "optimizer" ? (
-            <div className="optimizer-view">
-              <PortfolioPlanner
-                plants={plants}
-                selectedPlantIds={selectedPlantIds}
-                capitalBudgetCrore={capitalBudgetCrore}
-                availableWasteTonnesPerDay={availableWasteTonnesPerDay}
-                updateCapitalBudget={updateCapitalBudget}
-                updateWasteSupply={updateWasteSupply}
-                updatePlant={updatePlant}
-                addPlant={addPlant}
-                removePlant={removePlant}
-                runOptimization={runOptimization}
-                optimizerLoading={optimizerLoading}
-                optimizerError={optimizerError}
-                optimization={optimization}
-                onOpenReference={() => setShowCercReference(true)}
-              />
-              <DispatchPanel
-                loads={loads}
-                updateLoad={updateLoad}
-                dispatch={dispatch}
-                dispatchLoading={dispatchLoading}
-                dispatchError={dispatchError}
-                streetLampWattage={streetLampWattage}
-                setStreetLampWattage={setStreetLampWattage}
-                streetLampHoursPerNight={streetLampHoursPerNight}
-                setStreetLampHoursPerNight={setStreetLampHoursPerNight}
-                runDispatch={runDispatch}
-                generationMwh={optimization?.annualGenerationMwh}
-              />
-            </div>
-          ) : (
-            <EstimateView
-              estimateInputs={estimateInputs}
-              updateEstimateInput={updateEstimateInput}
-              runEstimate={runEstimate}
-              estimateLoading={estimateLoading}
-              estimateError={estimateError}
-              estimate={estimate}
-            />
-          )}
-
-          <ReferenceResources />
-
-          <PageFooter />
-        </section>
+      <main>
+        {view === "plan" && (
+          <PortfolioView
+            scenario={scenario}
+            update={update}
+            updateWithUndo={updateWithUndo}
+            onOpenCost={openCost}
+          />
+        )}
+        {view === "cost" && (
+          <CostView
+            project={scenario.project}
+            onChange={(changes) =>
+              update({ project: { ...scenario.project, ...changes } })
+            }
+          />
+        )}
+        {view === "sources" && <SourcesView />}
       </main>
-      {showCercReference && (
-        <CercReferenceDialog onClose={() => setShowCercReference(false)} />
-      )}
-    </div>
+
+      <footer>
+        An indicative planning tool, not a CERC tariff determination.
+      </footer>
+
+      <div className="notice-region" role="status">
+        {notice && (
+          <div className="notice">
+            <span>{notice.text}</span>
+            {notice.link && (
+              <input
+                readOnly
+                value={notice.link}
+                onFocus={(e) => e.target.select()}
+              />
+            )}
+            {notice.undo && (
+              <button
+                type="button"
+                onClick={() => {
+                  notice.undo();
+                  setNotice(null);
+                }}
+              >
+                Undo
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </>
   );
 }
 
-export default App;
+function ThemeButton() {
+  const systemDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+  const [theme, setTheme] = useState(
+    document.documentElement.dataset.theme ?? (systemDark ? "dark" : "light"),
+  );
+  const next = theme === "dark" ? "light" : "dark";
+  return (
+    <button
+      type="button"
+      className="quiet"
+      onClick={() => {
+        document.documentElement.dataset.theme = next;
+        try {
+          localStorage.setItem("wattcycle:theme", next);
+        } catch {
+          // The choice lasts for this visit only.
+        }
+        setTheme(next);
+      }}
+    >
+      {next === "dark" ? "Night mode" : "Day mode"}
+    </button>
+  );
+}
