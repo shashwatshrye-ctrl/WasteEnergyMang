@@ -47,20 +47,27 @@ const projectArgs = (body) => [
   number(body.matRatePercent, "MAT rate"),
 ];
 
+const lifetimeArgs = (body) => [
+  ...projectArgs(body),
+  number(body.debtSharePercent, "Debt share"),
+  number(body.omPercentOfCapital, "O&M cost"),
+  number(body.omEscalationPercent, "O&M escalation"),
+  number(body.auxiliaryConsumptionPercent, "Auxiliary consumption"),
+  number(body.tippingFeeRupeesPerTonne, "Tipping fee"),
+];
+
 export function createApi(executable) {
   const engine = (args) => callEngine(executable, args);
 
   const estimate = (body) => engine(["estimate", ...projectArgs(body)]);
 
-  const lifetime = (body) =>
+  const lifetime = (body) => engine(["lifetime", ...lifetimeArgs(body)]);
+
+  const grant = (body) =>
     engine([
-      "lifetime",
-      ...projectArgs(body),
-      number(body.debtSharePercent, "Debt share"),
-      number(body.omPercentOfCapital, "O&M cost"),
-      number(body.omEscalationPercent, "O&M escalation"),
-      number(body.auxiliaryConsumptionPercent, "Auxiliary consumption"),
-      number(body.tippingFeeRupeesPerTonne, "Tipping fee"),
+      "grant",
+      ...lifetimeArgs(body),
+      number(body.targetRupeesPerKwh, "Target price"),
     ]);
 
   const choose = (plants, budget, waste) =>
@@ -188,7 +195,7 @@ export function createApi(executable) {
     };
   }
 
-  const routes = { estimate, lifetime, optimize, dispatch, plan };
+  const routes = { estimate, lifetime, grant, optimize, dispatch, plan };
 
   return async function handleApi(request, response, pathname) {
     const name = pathname.slice("/api/".length);

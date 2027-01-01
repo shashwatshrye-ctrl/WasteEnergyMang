@@ -71,6 +71,15 @@ struct LifetimeResult {
     std::vector<LifetimeYear> years;
 };
 
+struct GrantForPrice {
+    // Zero when the price is already low enough. The full capital cost when
+    // even that cannot reach the target.
+    double grantCrore = 0.0;
+    double priceWithoutGrant = 0.0;
+    // A grant never pays for running the plant, so the price stops falling here.
+    double lowestPrice = 0.0;
+};
+
 struct WastePlantOption {
     double capacityMw = 0.0;
     double capacityUtilizationPercent = 0.0;
@@ -139,6 +148,12 @@ ProjectEstimate estimateProject(const ProjectInputs& inputs);
 LifetimeResult projectLifetime(
     const ProjectInputs& inputs,
     const LifetimeInputs& lifetime);
+// The smallest grant that brings the 20-year price down to the target. Ignores
+// the grant already in the inputs.
+GrantForPrice grantForPrice(
+    const ProjectInputs& inputs,
+    const LifetimeInputs& lifetime,
+    double targetRupeesPerKwh);
 OptimizationResult optimizePortfolio(
     const OptimizationInputs& inputs,
     const WastePlantOption* plants,

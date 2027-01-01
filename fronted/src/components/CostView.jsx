@@ -4,6 +4,7 @@ import { cercNorms, numbersOnly } from "../scenario.js";
 import useLive from "../useLive.js";
 import CostChart from "./CostChart.jsx";
 import { BigField, NumberRow } from "./fields.jsx";
+import GrantFinder from "./GrantFinder.jsx";
 import { Headline, PageActions } from "./Page.jsx";
 
 const mainFields = [
@@ -100,6 +101,8 @@ export default function CostView({ project, onChange, actions }) {
           />
         ))}
       </div>
+
+      {data && !error && <GrantFinder project={project} onChange={onChange} />}
 
       {data && (
         <div className="columns chart-and-bill">

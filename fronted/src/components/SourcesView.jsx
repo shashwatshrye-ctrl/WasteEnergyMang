@@ -113,6 +113,18 @@ export default function SourcesView() {
       </section>
 
       <section>
+        <h2>Finding the grant</h2>
+        <p>
+          A bigger grant always means a lower price, so the engine finds the
+          grant for a target price by halving the range between no grant and the
+          full capital cost until it lands on the target. A grant lowers
+          depreciation, interest and return on equity. It does not lower
+          O&amp;M, which is a share of the full capital cost, so there is a
+          price no grant can beat.
+        </p>
+      </section>
+
+      <section>
         <h2>Checking the plants make sense</h2>
         <p>
           The plant list warns when a plant would have to turn more than 35% of

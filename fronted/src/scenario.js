@@ -127,6 +127,7 @@ export const sampleScenario = {
     omEscalationPercent: 5.25,
     auxiliaryConsumptionPercent: 15,
     tippingFeeRupeesPerTonne: 0,
+    targetRupeesPerKwh: 7,
   },
 };
 

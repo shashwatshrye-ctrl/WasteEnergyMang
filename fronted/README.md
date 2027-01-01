@@ -45,6 +45,7 @@ All routes except `health` take a `POST` with a JSON body. Bad input gets a
 | `/api/optimize` | Chooses plants only |
 | `/api/dispatch` | Shares out a given amount of daily power |
 | `/api/lifetime` | Prices a plant's power for each of its 20 years |
+| `/api/grant` | Finds the smallest grant that reaches `targetRupeesPerKwh`. Takes the `/api/lifetime` fields too |
 | `/api/estimate` | Gives one year's generation, depreciation and rates |
 
 Up to 16 plants and 16 services are accepted.

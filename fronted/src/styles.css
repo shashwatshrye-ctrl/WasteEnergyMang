@@ -244,6 +244,38 @@ input::-webkit-inner-spin-button {
   display: none;
 }
 
+/* Target price and the grant it needs, as one sentence */
+.grant {
+  margin-top: clamp(2rem, 5vw, 3.25rem);
+}
+.grant p {
+  max-width: 48ch;
+  font-size: clamp(1.15rem, 1rem + 0.8vw, 1.5rem);
+  line-height: 1.5;
+  letter-spacing: -0.015em;
+  text-wrap: pretty;
+}
+.grant strong {
+  font-weight: 600;
+}
+.inline-input {
+  border-bottom: 2px solid var(--ink);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.inline-input input {
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: inherit;
+}
+.inline-input:focus-within {
+  background: var(--wash);
+  box-shadow: 0 1px 0 var(--ink);
+}
+
 /* Charts */
 .plot {
   position: relative;

@@ -187,6 +187,44 @@ void testLifetimeCost() {
            "Levelised cost should lie between the cheapest and dearest years.");
 }
 
+void testGrantForPrice() {
+    wasteenergy::ProjectInputs project{
+        10.0, 80.0, 250.0, 330, 220.0, 0.0, 1, 8.5, 15.0};
+    const auto priceWith = [&](double grantCrore) {
+        auto changed = project;
+        changed.grantCrore = grantCrore;
+        return wasteenergy::projectLifetime(changed, {}).levelisedCostRupeesPerKwh;
+    };
+    const double withoutGrant = priceWith(0.0);
+    const double withFullGrant = priceWith(project.capitalCostCrore);
+
+    for (const double share : {0.1, 0.5, 0.9}) {
+        const double target = withoutGrant + (withFullGrant - withoutGrant) * share;
+        const double grant = wasteenergy::grantForPrice(project, {}, target).grantCrore;
+        expect(std::abs(priceWith(grant) - target) < 1e-6,
+               "The grant found should give exactly the target price.");
+    }
+
+    expect(nearlyEqual(
+               wasteenergy::grantForPrice(project, {}, withoutGrant + 1.0).grantCrore, 0.0),
+           "No grant is needed when the price is already low enough.");
+
+    const auto outOfReach =
+        wasteenergy::grantForPrice(project, {}, withFullGrant - 0.5);
+    expect(nearlyEqual(outOfReach.lowestPrice, withFullGrant) &&
+               nearlyEqual(outOfReach.grantCrore, project.capitalCostCrore),
+           "A target below the running costs should report the lowest price.");
+
+    const double target = (withoutGrant + withFullGrant) / 2.0;
+    const double grant = wasteenergy::grantForPrice(project, {}, target).grantCrore;
+    project.grantCrore = 40.0;
+    expect(nearlyEqual(wasteenergy::grantForPrice(project, {}, target).grantCrore, grant),
+           "The grant already entered should not change the answer.");
+
+    expectInvalid([&] { wasteenergy::grantForPrice(project, {}, 0.0); },
+                  "A target price of zero should be rejected.");
+}
+
 void testOptimizerValidation() {
     const wasteenergy::WastePlantOption plant{1.0, 80.0, 10.0, 1.0};
     expectInvalid(
@@ -215,6 +253,7 @@ int main() {
         testOptimizerValidation();
         testDispatchOrder();
         testLifetimeCost();
+        testGrantForPrice();
     } catch (const std::exception& error) {
         std::cerr << "Backend test failed: " << error.what() << '\n';
         return 1;

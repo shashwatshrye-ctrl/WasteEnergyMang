@@ -228,6 +228,40 @@ LifetimeResult projectLifetime(
     return result;
 }
 
+GrantForPrice grantForPrice(
+    const ProjectInputs& inputs,
+    const LifetimeInputs& lifetime,
+    double targetRupeesPerKwh) {
+    requireFinite(targetRupeesPerKwh, "Target price must be a finite number.");
+    if (targetRupeesPerKwh <= 0.0) {
+        throw std::invalid_argument("Target price must be greater than zero.");
+    }
+
+    const auto priceWith = [&](double grantCrore) {
+        ProjectInputs changed = inputs;
+        changed.grantCrore = grantCrore;
+        return projectLifetime(changed, lifetime).levelisedCostRupeesPerKwh;
+    };
+
+    GrantForPrice result;
+    result.priceWithoutGrant = priceWith(0.0);
+    result.lowestPrice = priceWith(inputs.capitalCostCrore);
+    if (result.priceWithoutGrant <= targetRupeesPerKwh) return result;
+
+    // The price only ever falls as the grant grows, so halve the range until
+    // it is far narrower than a rupee. `high` always meets the target.
+    double low = 0.0;
+    double high = inputs.capitalCostCrore;
+    if (result.lowestPrice <= targetRupeesPerKwh) {
+        for (int i = 0; i < 60; ++i) {
+            const double middle = (low + high) / 2.0;
+            (priceWith(middle) <= targetRupeesPerKwh ? high : low) = middle;
+        }
+    }
+    result.grantCrore = high;
+    return result;
+}
+
 namespace {
 
 constexpr int maxPlants = 16;

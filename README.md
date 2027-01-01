@@ -9,7 +9,7 @@ power goes, and what each unit has to cost.
   or waste supply would buy, mark a plant "Always build" or "Never build", and
   save a plan to compare it with the next one.
 - **Price**: prices a plant's power over its 20-year life using CERC's 2024
-  norms, year by year.
+  norms, year by year. Enter a target price to get the grant it would need.
 
 The calculations are in C++. The interface is React.
 
@@ -40,6 +40,7 @@ Then open <http://127.0.0.1:5173>.
 | --- | --- |
 | Choosing plants | 0/1 knapsack with two limits (money and waste), by dynamic programming |
 | The chart of budget against output | Read from the same kind of table, which holds the best plan at every limit |
+| Finding the grant for a target price | Bisection on the 20-year price |
 | Sharing power | Priority queue on a binary heap, highest tier first |
 
 To run the engine's tests without Qt:

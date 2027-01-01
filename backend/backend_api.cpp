@@ -43,19 +43,22 @@ wasteenergy::ProjectInputs parseProject(char* argv[]) {
         parseDouble(argv[10])};
 }
 
+wasteenergy::LifetimeInputs parseLifetime(char* argv[]) {
+    return {
+        parseDouble(argv[11]),
+        parseDouble(argv[12]),
+        parseDouble(argv[13]),
+        parseDouble(argv[14]),
+        parseDouble(argv[15])};
+}
+
 void printLifetime(int argc, char* argv[]) {
     if (argc != 16) {
         throw std::invalid_argument("Lifetime cost requires exactly fourteen numeric inputs.");
     }
 
-    const auto result = wasteenergy::projectLifetime(
-        parseProject(argv),
-        wasteenergy::LifetimeInputs{
-            parseDouble(argv[11]),
-            parseDouble(argv[12]),
-            parseDouble(argv[13]),
-            parseDouble(argv[14]),
-            parseDouble(argv[15])});
+    const auto result =
+        wasteenergy::projectLifetime(parseProject(argv), parseLifetime(argv));
 
     std::cout << "{\"netGenerationMwhPerYear\":" << result.netGenerationMwhPerYear
               << ",\"discountRatePercent\":" << result.discountRatePercent
@@ -76,6 +79,19 @@ void printLifetime(int argc, char* argv[]) {
                   << ",\"costRupeesPerKwh\":" << year.costRupeesPerKwh << "}";
     }
     std::cout << "]}\n";
+}
+
+void printGrant(int argc, char* argv[]) {
+    if (argc != 17) {
+        throw std::invalid_argument("Grant requires exactly fifteen numeric inputs.");
+    }
+
+    const auto result = wasteenergy::grantForPrice(
+        parseProject(argv), parseLifetime(argv), parseDouble(argv[16]));
+
+    std::cout << "{\"grantCrore\":" << result.grantCrore
+              << ",\"priceWithoutGrant\":" << result.priceWithoutGrant
+              << ",\"lowestPrice\":" << result.lowestPrice << "}\n";
 }
 
 void printEstimate(int argc, char* argv[]) {
@@ -212,7 +228,7 @@ int main(int argc, char* argv[]) {
     std::cout << std::setprecision(15);
     try {
         if (argc < 2) {
-            throw std::invalid_argument("Choose the estimate, lifetime, optimize, or dispatch API operation.");
+            throw std::invalid_argument("Choose the estimate, lifetime, grant, optimize, or dispatch API operation.");
         }
 
         const std::string operation(argv[1]);
@@ -220,6 +236,8 @@ int main(int argc, char* argv[]) {
             printEstimate(argc, argv);
         } else if (operation == "lifetime") {
             printLifetime(argc, argv);
+        } else if (operation == "grant") {
+            printGrant(argc, argv);
         } else if (operation == "optimize") {
             printOptimization(argc, argv);
         } else if (operation == "dispatch") {
